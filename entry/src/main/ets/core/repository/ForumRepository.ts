@@ -9,6 +9,29 @@ interface ForumCacheEntry {
   timestamp: number;
 }
 
+/** 吧页接口可能把 thread_list 包在 data 里，统一摊平，避免页面读不到列表 */
+function normalizeFrsPageData(data: Dict): Dict {
+  if (!data || typeof data !== 'object') return data;
+  const inner: Dict = (data['data'] as Dict) || data;
+  if (!inner['thread_list'] && Array.isArray(inner['threadList'])) {
+    inner['thread_list'] = inner['threadList'];
+  }
+  if (!inner['thread_list'] && Array.isArray(data['thread_list'])) {
+    inner['thread_list'] = data['thread_list'];
+  }
+  if (!inner['top_thread_list']) {
+    const top = inner['topThreadList'] ?? data['top_thread_list'] ?? data['topThreadList'];
+    if (top !== undefined) inner['top_thread_list'] = top;
+  }
+  return data;
+}
+
+function hasThreadList(data: Dict): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const inner: Dict = (data['data'] as Dict) || data;
+  return Array.isArray(inner['thread_list']) || Array.isArray(inner['threadList']);
+}
+
 export default class ForumRepository {
   private static instance: ForumRepository;
   private api: ITiebaApi;
@@ -39,8 +62,12 @@ export default class ForumRepository {
     return new Promise((resolve, reject) => {
       this.api.frsPage(forumName, page, loadType, sortType, tabId, {
         onSuccess: (data) => {
-          this.forumCache.set(cacheKey, { data, timestamp: Date.now() });
-          resolve(data);
+          const normalized: Dict = normalizeFrsPageData(data);
+          // 空壳（只有 error_code/logid）不写缓存，否则 30 秒内重试都会拿到空数据
+          if (hasThreadList(normalized) || (normalized['forum'] as Dict)) {
+            this.forumCache.set(cacheKey, { data: normalized, timestamp: Date.now() });
+          }
+          resolve(normalized);
         },
         onError: (code, msg) => reject({ code, msg })
       });
@@ -50,7 +77,7 @@ export default class ForumRepository {
   async loadGoodFrsPage(forumName: string, page: number): Promise<Dict> {
     return new Promise((resolve, reject) => {
       this.api.frsPage(forumName, page, 1, 0, 0, {
-        onSuccess: (data) => resolve(data),
+        onSuccess: (data) => resolve(normalizeFrsPageData(data)),
         onError: (code, msg) => reject({ code, msg })
       });
     });

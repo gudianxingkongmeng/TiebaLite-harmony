@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>浮光 · 设置页族</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#EEF2F6;color:#111418;font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:56px 60px 80px;
+  background-image:radial-gradient(46% 30% at 16% 0%,rgba(126,238,215,.42),transparent 70%),radial-gradient(40% 26% at 84% 0%,rgba(154,194,255,.38),transparent 70%)}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid #DDE3EB;padding-bottom:22px;margin-bottom:30px}
+.kicker{font-size:12px;letter-spacing:.16em;color:#77808E;margin-bottom:10px}
+h1{font-size:38px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em}
+h1 em{font-style:normal;color:#0E8C7F}
+.desc{font-size:13px;color:#5A626E;line-height:1.7;max-width:390px;text-align:right}
+.grid{display:grid;grid-template-columns:repeat(4,300px);gap:26px 24px}
+.lab{display:flex;justify-content:space-between;font-size:11.5px;color:#77808E;margin-bottom:8px}
+.lab b{color:#111418;font-size:12.5px;font-weight:600}
+.frame{width:300px;height:667px;border-radius:22px;overflow:hidden;background:#fff;box-shadow:0 16px 36px rgba(18,30,44,.14);border:1px solid rgba(255,255,255,.8)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.darkrow{margin-top:48px;border-top:1px solid #DDE3EB;padding-top:26px}
+.darkrow .grid{grid-template-columns:repeat(3,300px)}
+.note{margin-top:36px;font-size:11.5px;color:#5A626E;line-height:1.8;border-left:2px solid #0E8C7F;padding-left:12px}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><div class="kicker">B / LUMEN · SETTINGS FAMILY</div><h1>浮光 · <em>设置页族</em></h1></div>
+  <div class="desc">同一套「色彩图标 + 20px 光面卡片 + 右侧值」。10 个设置页共享卡片与图标色语义；总览页多一张带签到的资料卡。</div>
+</div>
+<div class="grid">
+  <div><div class="lab"><b>设置总览</b><span>settings</span></div><div class="frame"><iframe src="screen.html?s=settings&t=light"></iframe></div></div>
+  <div><div class="lab"><b>界面设置</b><span>settings-ui</span></div><div class="frame"><iframe src="screen.html?s=settings-ui&t=light"></iframe></div></div>
+  <div><div class="lab"><b>字体设置</b><span>settings-font</span></div><div class="frame"><iframe src="screen.html?s=settings-font&t=light"></iframe></div></div>
+  <div><div class="lab"><b>习惯设置</b><span>settings-habit</span></div><div class="frame"><iframe src="screen.html?s=settings-habit&t=light"></iframe></div></div>
+  <div><div class="lab"><b>隐私设置</b><span>settings-privacy</span></div><div class="frame"><iframe src="screen.html?s=settings-privacy&t=light"></iframe></div></div>
+  <div><div class="lab"><b>屏蔽管理</b><span>settings-block</span></div><div class="frame"><iframe src="screen.html?s=settings-block&t=light"></iframe></div></div>
+  <div><div class="lab"><b>账号管理</b><span>settings-account</span></div><div class="frame"><iframe src="screen.html?s=settings-account&t=light"></iframe></div></div>
+  <div><div class="lab"><b>签到设置</b><span>settings-checkin</span></div><div class="frame"><iframe src="screen.html?s=settings-checkin&t=light"></iframe></div></div>
+  <div><div class="lab"><b>主题与颜色</b><span>settings-theme</span></div><div class="frame"><iframe src="screen.html?s=settings-theme&t=light"></iframe></div></div>
+  <div><div class="lab"><b>关于</b><span>settings-about</span></div><div class="frame"><iframe src="screen.html?s=settings-about&t=light"></iframe></div></div>
+</div>
+<div class="darkrow">
+  <div class="kicker">DARK · SAME FAMILY</div>
+  <div class="grid">
+    <div><div class="lab"><b>设置总览</b><span>dark</span></div><div class="frame"><iframe src="screen.html?s=settings&t=dark"></iframe></div></div>
+    <div><div class="lab"><b>界面设置</b><span>dark</span></div><div class="frame"><iframe src="screen.html?s=settings-ui&t=dark"></iframe></div></div>
+    <div><div class="lab"><b>主题与颜色</b><span>dark</span></div><div class="frame"><iframe src="screen.html?s=settings-theme&t=dark"></iframe></div></div>
+  </div>
+</div>
+<div class="note">统一规则：彩色图标只承担“找得到”的功能，一个色对应一类设置；设置行高 48，分隔线从图标右缘起；深色只降明度，不换色相。</div>
+</body>
+</html>

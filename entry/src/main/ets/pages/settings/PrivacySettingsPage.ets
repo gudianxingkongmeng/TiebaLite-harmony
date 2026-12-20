@@ -6,14 +6,26 @@ import PreferencesManager from '../../core/storage/PreferencesManager';
 import DatabaseManager from '../../core/storage/DatabaseManager';
 import SearchRepository from '../../core/repository/SearchRepository';
 import promptAction from '@ohos.promptAction';
-import { pageBg, cardBg, cardRadius, textPrimary, textTertiary, dividerColor, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenToggleRow,
+  LumenIcon,
+  LumenChevron,
+  LumenNote,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 @Entry
 @Component
 struct PrivacySettingsPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
+  private scroller: Scroller = new Scroller();
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @State readClipBoardLink: boolean = true;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
@@ -22,126 +34,180 @@ struct PrivacySettingsPage {
   private prefs: PreferencesManager = PreferencesManager.getInstance();
 
   async aboutToAppear(): Promise<void> {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
     this.readClipBoardLink = await this.prefs.getBoolean('clipboard_link', true);
   }
+
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
+  }
+
+  private confirmClearSearch(): void {
+    AlertDialog.show({
+      title: '清除搜索历史',
+      message: '确定要清除搜索历史吗？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '清除',
+        action: async () => {
+          try {
+            await SearchRepository.getInstance().clearSearchHistory();
+            promptAction.showToast({ message: '已清除搜索历史', duration: 1000 });
+          } catch (e) {
+            promptAction.showToast({ message: '清除失败', duration: 1000 });
+          }
+        }
+      },
+      cancel: () => {
+      }
+    });
+  }
+
+  private confirmClearBrowse(): void {
+    AlertDialog.show({
+      title: '清除浏览历史',
+      message: '确定要清除浏览历史吗？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '清除',
+        action: async () => {
+          await DatabaseManager.getInstance().executeSql('DELETE FROM thread_history');
+          await DatabaseManager.getInstance().executeSql('DELETE FROM forum_history');
+        }
+      },
+      cancel: () => {
+      }
+    });
+  }
+
+  @Builder
+  private dangerRow(icon: Resource, title: string, onTap: () => void) {
+    Row() {
+      LumenIcon({ icon: icon, tone: 'coral', isDark: this.isDark })
+      Text(title)
+        .fontFamily(this.appFontFamily)
+        .fontSize(13.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(lumenPal(this.isDark).coral)
+        .margin({ left: 10 })
+      Blank()
+      LumenChevron({ isDark: this.isDark, color: lumenPal(this.isDark).coral })
+    }
+    .width('100%')
+    .height(44)
+    .padding({ left: 16, right: 16 })
+    .onClick(() => {
+      onTap();
+    })
   }
 
   build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark))
-          Text('隐私设置').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
-        }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
-.position({ x: 0, y: 0 })
-.zIndex(2)
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-      Scroll() {
-        Column() {
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
 
-        Blank().height(46 + this.topInset)
-          Text('隐私').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('读取剪贴板链接').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.readClipBoardLink })
-                .onChange(async (v) => {
-                  this.readClipBoardLink = v;
-                  await this.prefs.putBoolean('clipboard_link', v);
+              LumenSectionLabel({ isDark: this.isDark, title: '隐私', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_lock'),
+                  tone: 'blue',
+                  title: '读取剪贴板链接',
+                  subtitle: '打开贴吧分享链接时自动识别',
+                  isOn: this.readClipBoardLink,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.readClipBoardLink = value;
+                    await this.prefs.putBoolean('clipboard_link', value);
+                  }
                 })
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '不采集通讯录、位置与剪贴板内容；链接只在打开应用时读取一次。'
+              })
+
+              LumenSectionLabel({ isDark: this.isDark, title: '本机数据', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                this.dangerRow($r('app.media.ic_search'), '清除搜索历史', () => {
+                  this.confirmClearSearch();
+                })
+                LumenDivider({ isDark: this.isDark })
+                this.dangerRow($r('app.media.ic_history'), '清除浏览历史', () => {
+                  this.confirmClearBrowse();
+                })
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '搜索历史与浏览记录只保存在本机，清除后不可恢复。'
+              })
+
+              Blank().height(76 + this.bottomInset)
             }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
           }
-        .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('缓存').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('清除搜索历史').fontFamily(this.appFontFamily).fontSize(16).fontColor('#FF4444')
-              Blank()
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-            .onClick(() => {
-              AlertDialog.show({
-                title: '清除搜索历史',
-                message: '确定要清除搜索历史吗？',
-                primaryButton: {
-                  value: '取消',
-                  action: () => {}
-                },
-                secondaryButton: {
-                  value: '清除',
-                  action: async () => {
-                    try {
-                      await SearchRepository.getInstance().clearSearchHistory();
-                      promptAction.showToast({ message: '已清除搜索历史', duration: 1000 });
-                    } catch (e) {
-                      promptAction.showToast({ message: '清除失败', duration: 1000 });
-                    }
-                  }
-                },
-                cancel: () => {}
-              });
-            })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('清除浏览历史').fontFamily(this.appFontFamily).fontSize(16).fontColor('#FF4444')
-              Blank()
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-            .onClick(() => {
-              AlertDialog.show({
-                title: '清除浏览历史',
-                message: '确定要清除浏览历史吗？',
-                primaryButton: {
-                  value: '取消',
-                  action: () => {}
-                },
-                secondaryButton: {
-                  value: '清除',
-                  action: async () => {
-                    await DatabaseManager.getInstance().executeSql('DELETE FROM thread_history');
-                    await DatabaseManager.getInstance().executeSql('DELETE FROM forum_history');
-                  }
-                },
-                cancel: () => {}
-              });
-            })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(pageBg(this.isDark))
-      }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .width('100%').layoutWeight(1)
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
     }
-    .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '隐私设置' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
   }
 
   onBackPress(): boolean {
@@ -178,4 +244,3 @@ struct PrivacySettingsPage {
     }
   }
 }
-

@@ -8,7 +8,6 @@ import AddPostRepository from '../../core/repository/AddPostRepository';
 import HotTopicRepository from '../../core/repository/HotTopicRepository';
 import AccountManager, { Account } from '../../core/auth/AccountManager';
 import { Dict } from '../../core/types/Dict';
-import { blendWithBg, blendWithWhite, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, darkenColor, shadowColor, glassTopBarSurface, glassTopBarEffect } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { uploadChunked, uploadVideoToTieba } from '../../core/utils/UploadService';
 import { compressImageToBuffer } from '../../core/utils/ImageCompressor';
@@ -19,6 +18,12 @@ import media from '@ohos.multimedia.media';
 import image from '@ohos.multimedia.image';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
+import { HdsNavDestination, TextStyleMode } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import { LumenType, lumenType } from '../../core/theme/LumenType';
+import Avatar from '../../components/Avatar';
+import PreferencesManager from '../../core/storage/PreferencesManager';
+import { LumenColors, lumenColors, lumenFloatShadow } from '../../components/lumen/LumenTheme';
 
 const EMOJIS: string[] = ['😀','😁','😂','🤣','😊','😇','🙂','😉','😌','😍','🥰','😘','😗','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🫣','🤫','🤔','🫡','🤐','🤨','😐','😑','😶','🫥','😏','😒','🙄','😬','😮','🤤','😴','😪','😵','🤐','🥴','😵‍💫','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕','😟','🙁','😮','😯','😲','😳','🥺','😢','😭','😤','😡','🤬','💀','☠️','💩','🤡','👹','👺','👻','💀','☠️','👍','👎','👊','✊','🤛','🤜','👏','🙌','👐','🤲','🤝','🙏','✌️','🤞','🫰','🤟','🤘','🤙','👈','👉','👆','👇','🫵','👍🏻','👍🏼','👍🏽','👍🏾','👍🏿','💪','🤳','🫶','💋','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💗','💖','💘','💝','💟','🔥','⭐','🌟','✨','💫','🎉','🎊','🎈','🎁','🎀','🪄','💯','✅','❌','💢','💥','🛑','🚫','📛','🔞','💬','🗯️','💭','👁️','👀','🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🐤','🦆','🦅','🦉','🐍','🐢','🐸','🐳','🐬','🐟','🐠','🐡','🦈','🐙','🐚','🐌','🦋','🐛','🐜','🐝','🐞','🦗','🕷️','🦂','🌹','🌸','🌺','🌻','🌷','🌿','🍀','🌴','🌵','🌲','🌳','☘️','🍀','🍁','🍄','🌾','💐','🌸','🌼','🌻','🌞','🌝','🌚','🌛','🌜','☀️','🌤️','⛅','🌥️','🌦️','☁️','🌧️','⛈️','🌩️','🌨️','❄️','☃️','⛄','🌬️','💨','🌀','🌪️','🌫️','🌈','☂️','☔','⚡','🔥','💥','✨','🌟','⭐','🌍','🌎','🌏','🌐','🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐','🍈','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥬','🥒','🌶️','🌽','🥕','🧄','🧅','🥔','🍠','🥐','🍞','🥖','🥨','🧀','🥚','🍳','🥞','🧇','🥓','🥩','🍗','🍖','🌭','🍔','🍟','🍕','🫓','🥪','🥙','🧆','🌮','🌯','🥗','🥘','🫕','🥫','🍝','🍜','🍲','🍛','🍣','🍱','🥟','🦪','🍤','🍙','🍚','🍘','🍥','🥠','🥮','🍢','🍡','🍧','🍨','🍦','🍩','🍪','🎂','🍰','🧁','🥧','🍫','🍬','🍭','🍮','🍯','🍼','🥛','☕','🍵','🍶','🍺','🍻','🥂','🍷','🥃','🍸','🍹','🧉','🍾','🧊','🥄','🍴','🍽️','🥣','🥡','🥢','🧂'];
 
@@ -60,8 +65,10 @@ interface ForumTabItem {
 @Entry
 @Component
 struct NewThreadPage {
+  private scroller: Scroller = new Scroller();
   @StorageLink('headerAlpha') headerAlpha: number = 25;
   @State topInset: number = 24;
+  @State bottomInset: number = 8;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
   @StorageLink('fontScale') fontScale: number = 1.0;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
@@ -81,9 +88,15 @@ struct NewThreadPage {
   @State topicText: string = '';
   @State hotTopics: string[] = [];
   @State showTopicSuggest: boolean = false;
+  @State syncHome: boolean = true;
+  @State allowReprint: boolean = true;
+  @State showLocation: boolean = false;
+  @State draftTime: string = '';
+  private draftTimer: number = -1;
 
   aboutToAppear(): void {
     void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.bottomInset = v; }).catch(() => {});
     try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (e) {}
     const params = router.getParams() as Record<string, string>;
     this.forumName = params?.forumName || '';
@@ -95,8 +108,97 @@ struct NewThreadPage {
         if (Array.isArray(arr)) this.tabs = arr;
       } catch (e) {}
     }
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
+    this.restoreDraft();
     void this.loadHotTopics();
+  }
+
+  private col(): LumenColors {
+    return lumenColors(this.isDark);
+  }
+
+  private ty(): LumenType {
+    return lumenType(this.fontScale);
+  }
+
+  aboutToDisappear(): void {
+    if (this.draftTimer !== -1) {
+      clearTimeout(this.draftTimer);
+      this.draftTimer = -1;
+      this.saveDraft();
+    }
+  }
+
+  /** 草稿按吧隔离，避免在不同吧之间串内容。 */
+  private draftKey(suffix: string): string {
+    return 'newthread_draft_' + (this.forumName || 'default') + '_' + suffix;
+  }
+
+  private restoreDraft(): void {
+    const prefs = PreferencesManager.getInstance();
+    if (!prefs) return;
+    void prefs.getString(this.draftKey('title'), '').then((v: string): void => {
+      if (v && !this.title) this.title = v;
+    }).catch(() => {});
+    void prefs.getString(this.draftKey('content'), '').then((v: string): void => {
+      if (v && !this.content) this.content = v;
+    }).catch(() => {});
+    void prefs.getString(this.draftKey('topic'), '').then((v: string): void => {
+      if (v && !this.topicText) this.topicText = v;
+    }).catch(() => {});
+    void prefs.getString(this.draftKey('time'), '').then((v: string): void => {
+      if (v) this.draftTime = v;
+    }).catch(() => {});
+  }
+
+  private scheduleDraftSave(): void {
+    if (this.draftTimer !== -1) clearTimeout(this.draftTimer);
+    this.draftTimer = setTimeout((): void => {
+      this.draftTimer = -1;
+      this.saveDraft();
+    }, 900);
+  }
+
+  private saveDraft(): void {
+    const prefs = PreferencesManager.getInstance();
+    if (!prefs) return;
+    if (this.title.length === 0 && this.content.length === 0 && this.topicText.length === 0) return;
+    const now = new Date();
+    const pad = (n: number): string => n < 10 ? '0' + n : String(n);
+    const stamp = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    void prefs.putString(this.draftKey('title'), this.title).catch(() => {});
+    void prefs.putString(this.draftKey('content'), this.content).catch(() => {});
+    void prefs.putString(this.draftKey('topic'), this.topicText).catch(() => {});
+    void prefs.putString(this.draftKey('time'), stamp).catch(() => {});
+    this.draftTime = stamp;
+  }
+
+  private clearDraft(): void {
+    if (this.draftTimer !== -1) {
+      clearTimeout(this.draftTimer);
+      this.draftTimer = -1;
+    }
+    const prefs = PreferencesManager.getInstance();
+    if (!prefs) return;
+    void prefs.remove(this.draftKey('title')).catch(() => {});
+    void prefs.remove(this.draftKey('content')).catch(() => {});
+    void prefs.remove(this.draftKey('topic')).catch(() => {});
+    void prefs.remove(this.draftKey('time')).catch(() => {});
+    this.draftTime = '';
+  }
+
+  private canPublish(): boolean {
+    return this.title.trim().length > 0 && this.content.trim().length > 0 && !this.uploading && !this.submitting;
+  }
+
+  private topicTags(): string[] {
+    const out: string[] = [];
+    const tags = this.topicText.match(/#([^#]+)#/g) || [];
+    for (const tag of tags) {
+      const n = tag.replace(/#/g, '').trim();
+      if (n.length > 0 && out.indexOf(n) < 0) out.push(n);
+    }
+    return out;
   }
 
   private async loadHotTopics(): Promise<void> {
@@ -152,258 +254,470 @@ struct NewThreadPage {
   }
 
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(blendWithBg(this.primaryColor, 0.05, this.isDark, '#1E1E1E'))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark)).onClick(() => router.back())
-          Text(this.forumName ? this.forumName + '吧' : '发布新帖').fontFamily(this.appFontFamily).fontSize(17).fontWeight(FontWeight.Bold)
-            .fontColor(textPrimary(this.isDark)).margin({ left: 16 }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Blank()
-          if (this.uploading) {
-            if (this.uploadProgress >= 0) {
-              Text('上传中 ' + Math.round(this.uploadProgress) + '%').fontFamily(this.appFontFamily).fontSize(12).fontColor('#FF8C00').margin({ right: 8 })
-            } else {
-              LoadingProgress().width(18).height(18).margin({ right: 8 })
-            }
-          }
-        }
-        .padding({ left: 12, right: 12, top: 8 + this.topInset, bottom: 8 }).width('100%')
-        .backgroundColor(glassTopBarSurface(cardBg(this.isDark), this.isDark, this.headerAlpha))
-        .backdropBlur(this.headerAlpha > 0 ? 35 : 0)
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-        .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
-        .position({ x: 0, y: 0 })
-        .zIndex(2)
+    HdsNavDestination() {
+      Stack({ alignContent: Alignment.Bottom }) {
+        Column()
+          .width('100%').height('100%')
+          .backgroundColor(this.col().bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-        Scroll() {
-          Column() {
-            Blank().height(44 + this.topInset)
-            Row() {
-              TextInput({ text: this.title, placeholder: '请输入标题' })
-                .layoutWeight(1)
-                .height(44)
-                .backgroundColor(Color.Transparent).borderRadius(0)
-                .padding({ left: 0, right: 0 })
-                .maxLength(31)
-                .fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-                .placeholderColor(textTertiary(this.isDark)).textAlign(TextAlign.Start)
-                .onChange((v: string) => { this.title = v; })
-                .onFocus(() => { this.activeField = 'title'; })
-              Text(String(this.title.length) + '/31').fontFamily(this.appFontFamily).fontSize(12).fontColor(textSecondary(this.isDark)).margin({ left: 8 })
-            }
-            .width('100%').padding({ top: 2, bottom: 2 })
+        Column() {
+          Scroll(this.scroller) {
+            Column() {
+              Blank().height(88)
 
-            Divider().height(0.75).color(dividerColor(this.isDark)).width('100%')
-
-            Row() {
-              TextArea({ text: this.content, placeholder: '写点什么吧' })
-                .layoutWeight(1)
-                .constraintSize({ minHeight: 220 })
-                .backgroundColor(Color.Transparent).borderRadius(0)
-                .padding({ left: 0, right: 8, top: 4 })
-                .fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-                .placeholderColor(textTertiary(this.isDark)).textAlign(TextAlign.Start)
-                .onChange((v: string) => { this.content = v; })
-                .onFocus(() => { this.activeField = 'content'; })
-              Text(String(this.content.length) + '/10000').fontFamily(this.appFontFamily).fontSize(12).fontColor(textSecondary(this.isDark)).margin({ top: 8 })
-            }
-            .width('100%').alignItems(VerticalAlign.Top)
-
-            Divider().height(0.75).color(dividerColor(this.isDark)).width('100%')
-
-            if (this.tabs.length > 0) {
-              Row() {
-                Text('分区').fontFamily(this.appFontFamily).fontSize(14).fontColor(textSecondary(this.isDark)).margin({ right: 8 })
-                Scroll() {
-                  Row() {
-                    Text('默认分区')
-                      .fontFamily(this.appFontFamily).fontSize(13)
-                      .fontColor(this.selectedTabId === 0 ? '#FFFFFF' : textSecondary(this.isDark))
-                      .backgroundColor(this.selectedTabId === 0 ? darkenColor(this.primaryColor, 0.15) : cardBg(this.isDark))
-                      .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-                      .borderRadius(15).margin({ right: 8 })
-                      .onClick(() => { this.selectedTabId = 0; })
-                    ForEach(this.tabs, (t: ForumTabItem) => {
-                      Text(t.tabName)
-                        .fontFamily(this.appFontFamily).fontSize(13)
-                        .fontColor(this.selectedTabId === t.tabId ? '#FFFFFF' : textSecondary(this.isDark))
-                        .backgroundColor(this.selectedTabId === t.tabId ? darkenColor(this.primaryColor, 0.15) : cardBg(this.isDark))
-                        .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-                        .borderRadius(15).margin({ right: 8 })
-                        .onClick(() => { this.selectedTabId = t.tabId; })
-                    }, (t: ForumTabItem) => String(t.tabId))
-                  }
-                  .padding({ top: 6, bottom: 6 })
+              Column() {
+                Row() {
+                  Avatar({ portrait: '', avatarSize: 28, defaultName: this.forumName })
+                    .width(28).height(28)
+                  Text(this.forumName.length > 0 ? this.forumName + '吧' : '选择贴吧')
+                    .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Medium)
+                    .fontColor(this.col().ink)
+                    .margin({ left: 8 })
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Blank()
+                  Image($r('app.media.ic_arrow_back'))
+                    .width(16).height(16)
+                    .fillColor(this.col().ink3)
+                    .rotate({ angle: 180 })
                 }
-                .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)
+                .width('100%')
+                .height(40)
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => {
+                  if (this.forumName.length > 0) {
+                    NavigationHelper.navigate('pages/forum/ForumPage', {
+                      forumName: this.forumName, forumId: String(this.forumId)
+                    });
+                  }
+                })
+
+                Divider().height(0.5).color(this.col().line).margin({ top: 4, bottom: 4 })
+
+                TextInput({ text: this.title, placeholder: '请输入标题' })
+                  .width('100%')
+                  .height(52)
+                  .backgroundColor(Color.Transparent)
+                  .borderRadius(0)
+                  .padding(0)
+                  .maxLength(31)
+                  .fontFamily(this.appFontFamily)
+                  .fontSize(this.ty().title).fontWeight(FontWeight.Bold)
+                  .fontColor(this.col().ink)
+                  .placeholderColor(this.col().ink3)
+                  .textAlign(TextAlign.Start)
+                  .onChange((v: string) => { this.title = v; this.scheduleDraftSave(); })
+                  .onFocus(() => { this.activeField = 'title'; })
+
+                Row() {
+                  if (this.uploading) {
+                    Text(this.uploadProgress >= 0 ? '上传中 ' + Math.round(this.uploadProgress) + '%' : '上传中…')
+                      .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                      .fontColor(this.col().warn)
+                  } else if (this.draftTime.length > 0) {
+                    Text('✓ 草稿已保存 ' + this.draftTime)
+                      .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                      .fontColor(this.col().ink3)
+                  } else {
+                    Text('草稿自动保存')
+                      .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                      .fontColor(this.col().ink3)
+                  }
+                  Blank()
+                  Text(String(this.title.length) + '/31')
+                    .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                    .fontColor(this.col().ink3)
+                }
+                .width('100%')
+                .margin({ top: 2, bottom: 14 })
+
+                TextArea({ text: this.content, placeholder: '写点什么吧' })
+                  .width('100%')
+                  .constraintSize({ minHeight: 200 })
+                  .backgroundColor(Color.Transparent)
+                  .borderRadius(0)
+                  .padding(0)
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().body).lineHeight(this.ty().lhBody)
+                  .fontColor(this.col().ink)
+                  .placeholderColor(this.col().ink3)
+                  .textAlign(TextAlign.Start)
+                  .onChange((v: string) => { this.content = v; this.scheduleDraftSave(); })
+                  .onFocus(() => { this.activeField = 'content'; })
+
+                Row() {
+                  Blank()
+                  Text(String(this.content.length) + '/10000')
+                    .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                    .fontColor(this.col().ink3)
+                }
+                .width('100%')
+                .margin({ top: 4 })
+
+                Grid() {
+                    ForEach(this.selectedMedia, (item: MediaItem, index: number) => {
+                      GridItem() {
+                        Stack({ alignContent: Alignment.TopEnd }) {
+                          if (item.type === 'image') {
+                            Image(item.uri)
+                              .width('100%').aspectRatio(1)
+                              .borderRadius(12).objectFit(ImageFit.Cover)
+                          } else {
+                            Column() {
+                              Image($r('app.media.ic_video')).width(30).height(30).fillColor('#FFFFFF')
+                              Text(item.name)
+                                .fontFamily(this.appFontFamily).fontSize(this.ty().tiny).fontColor('#FFFFFF')
+                                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .width('86%').textAlign(TextAlign.Center).margin({ top: 4 })
+                            }
+                            .width('100%').aspectRatio(1)
+                            .borderRadius(12)
+                            .backgroundColor('rgba(17,20,24,0.55)')
+                            .justifyContent(FlexAlign.Center)
+                            .alignItems(HorizontalAlign.Center)
+                          }
+                          if (item.duration && item.duration > 0) {
+                            Text(this.formatDurationMs(item.duration))
+                              .fontFamily(this.appFontFamily).fontSize(this.ty().tiny).fontColor('#FFFFFF')
+                              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                              .backgroundColor('#99000000').borderRadius(5)
+                              .position({ bottom: 5, right: 5 })
+                          }
+                          Text('×')
+                            .fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor('#FFFFFF')
+                            .width(20).height(20).textAlign(TextAlign.Center)
+                            .backgroundColor('rgba(0,0,0,0.55)').borderRadius(10)
+                            .margin({ top: 4, right: 4 })
+                            .onClick(() => {
+                              this.selectedMedia.splice(index, 1);
+                              this.selectedMedia = [...this.selectedMedia];
+                            })
+                        }
+                        .width('100%').aspectRatio(1)
+                      }
+                    }, (item: MediaItem) => item.uri)
+                    if (this.selectedMedia.length < 9) {
+                      GridItem() {
+                        Column() {
+                          Text('+')
+                            .fontFamily(this.appFontFamily).fontSize(24)
+                            .fontColor(this.col().ink3)
+                          Text('图片 / 视频')
+                            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                            .fontColor(this.col().ink3)
+                            .margin({ top: 4 })
+                        }
+                        .width('100%').aspectRatio(1)
+                        .borderRadius(12)
+                        .backgroundColor(this.col().surface2)
+                        .justifyContent(FlexAlign.Center)
+                        .alignItems(HorizontalAlign.Center)
+                        .onClick(() => { void this.pickMedia(); })
+                      }
+                    }
+                  }
+                  .columnsTemplate('1fr 1fr 1fr')
+                  .columnsGap(8)
+                  .rowsGap(8)
+                  .width('100%')
+                  .height(this.mediaGridHeight())
+                  .margin({ top: 12 })
+                  .scrollBar(BarState.Off)
+
+                Row() {
+                  Text('话题')
+                    .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+                    .fontColor(this.col().ink2)
+                    .margin({ right: 8 })
+                  Scroll() {
+                    Row() {
+                      ForEach(this.topicTags(), (t: string) => {
+                        Text('#' + t)
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                          .fontColor(this.col().accentInk)
+                          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                          .backgroundColor(this.col().accentWeak)
+                          .borderRadius(999)
+                          .margin({ right: 6 })
+                      }, (t: string) => t)
+                      Text('+ 添加')
+                        .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                        .fontColor(this.col().ink2)
+                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                        .backgroundColor(this.col().surface2)
+                        .borderRadius(999)
+                        .onClick(() => { this.showTopicSuggest = !this.showTopicSuggest; })
+                    }
+                  }
+                  .scrollable(ScrollDirection.Horizontal)
+                  .scrollBar(BarState.Off)
+                  .layoutWeight(1)
+                }
+                .width('100%')
+                .height(36)
+                .margin({ top: 12 })
+
+                TextInput({ text: this.topicText, placeholder: '输入 # 号添加话题' })
+                  .width('100%')
+                  .height(36)
+                  .backgroundColor(this.col().surface2)
+                  .borderRadius(12)
+                  .padding({ left: 12, right: 12 })
+                  .maxLength(80)
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+                  .fontColor(this.col().ink)
+                  .placeholderColor(this.col().ink3)
+                  .textAlign(TextAlign.Start)
+                  .margin({ top: 8 })
+                  .onChange((v: string) => { this.topicText = v; this.onTopicInput(v); this.scheduleDraftSave(); })
+
+                if (this.showTopicSuggest && this.suggestTopics().length > 0) {
+                  Column() {
+                    ForEach(this.suggestTopics(), (t: string, i: number) => {
+                      Row() {
+                        Text('#' + t + '#')
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+                          .fontColor(this.col().ink)
+                        Blank()
+                        Text('添加')
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                          .fontColor(this.col().accentInk)
+                      }
+                      .width('100%').height(38).padding({ left: 12, right: 12 })
+                      .onClick(() => { this.pickTopic(t); this.scheduleDraftSave(); })
+                      if (i < this.suggestTopics().length - 1) {
+                        Divider().height(0.5).color(this.col().line).margin({ left: 12, right: 12 })
+                      }
+                    }, (t: string) => t)
+                  }
+                  .width('100%')
+                  .backgroundColor(this.col().surface2)
+                  .borderRadius(14)
+                  .margin({ top: 6 })
+                }
+
+                if (this.tabs.length > 0) {
+                  Row() {
+                    Text('分区')
+                      .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+                      .fontColor(this.col().ink2)
+                      .margin({ right: 8 })
+                    Scroll() {
+                      Row() {
+                        Text('默认')
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                          .fontColor(this.selectedTabId === 0 ? this.col().accentInk : this.col().ink2)
+                          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+                          .backgroundColor(this.selectedTabId === 0 ? this.col().accentWeak : this.col().surface2)
+                          .borderRadius(999)
+                          .margin({ right: 6 })
+                          .onClick(() => { this.selectedTabId = 0; })
+                        ForEach(this.tabs, (t: ForumTabItem) => {
+                          Text(t.tabName)
+                            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                            .fontColor(this.selectedTabId === t.tabId ? this.col().accentInk : this.col().ink2)
+                            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+                            .backgroundColor(this.selectedTabId === t.tabId ? this.col().accentWeak : this.col().surface2)
+                            .borderRadius(999)
+                            .margin({ right: 6 })
+                            .onClick(() => { this.selectedTabId = t.tabId; })
+                        }, (t: ForumTabItem) => String(t.tabId))
+                      }
+                    }
+                    .scrollable(ScrollDirection.Horizontal)
+                    .scrollBar(BarState.Off)
+                    .layoutWeight(1)
+                  }
+                  .width('100%')
+                  .height(36)
+                  .margin({ top: 6 })
+                }
+
+                Divider().height(0.5).color(this.col().line).margin({ top: 10, bottom: 2 })
+
+                this.optionRow('同步到个人主页', this.syncHome, (v: boolean): void => { this.syncHome = v; })
+                this.optionRow('允许转载', this.allowReprint, (v: boolean): void => { this.allowReprint = v; })
+                this.optionRow('显示位置', this.showLocation, (v: boolean): void => { this.showLocation = v; })
               }
               .width('100%')
-            }
+              .padding({ left: 20, right: 20, top: 16, bottom: 12 })
+              .backgroundColor(this.col().surface)
+              .borderRadius(24)
+              .alignItems(HorizontalAlign.Start)
 
-            Divider().height(0.75).color(dividerColor(this.isDark)).width('100%')
+              Text('发布后可在「我的 · 帖子」中查看。带图帖子会同时出现在吧内和发现页。')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small).lineHeight(this.ty().lhSmall)
+                .fontColor(this.col().ink3)
+                .width('100%')
+                .padding({ left: 4, right: 4 })
+                .margin({ top: 12 })
 
-            Row() {
-              Text('话题').fontFamily(this.appFontFamily).fontSize(14).fontColor(textSecondary(this.isDark))
-              TextInput({ text: this.topicText, placeholder: '输入 # 号添加话题' })
-                .layoutWeight(1)
-                .height(40)
-                .margin({ left: 8 })
-                .backgroundColor(Color.Transparent).borderRadius(0)
-                .padding(0)
-                .maxLength(80)
-                .fontFamily(this.appFontFamily).fontSize(14).fontColor(textPrimary(this.isDark))
-                .placeholderColor(textTertiary(this.isDark)).textAlign(TextAlign.Start)
-                .onChange((v: string) => { this.topicText = v; this.onTopicInput(v); })
-            }
-            .width('100%').height(40)
-
-            if (this.showTopicSuggest && this.suggestTopics().length > 0) {
-              Column() {
-                ForEach(this.suggestTopics(), (t: string, i: number) => {
-                  Row() {
-                    Text('#' + t + '#').fontFamily(this.appFontFamily).fontSize(14).fontColor(textPrimary(this.isDark))
-                    Blank()
-                    Text('添加').fontFamily(this.appFontFamily).fontSize(12).fontColor(textAccent(this.primaryColor, this.isDark))
-                  }
-                  .width('100%').height(40).padding({ left: 12, right: 12 })
-                  .onClick(() => { this.pickTopic(t); })
-                  if (i < this.suggestTopics().length - 1) {
-                    Divider().height(0.75).color(dividerColor(this.isDark)).margin({ left: 12, right: 12 })
-                  }
-                }, (t: string) => t)
-              }
-              .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(8).margin({ top: 2 })
-              .shadow({ radius: 8, color: shadowColor(this.isDark), offsetY: 4 })
-            }
-
-            Divider().height(0.75).color(dividerColor(this.isDark)).width('100%')
-
-            if (this.selectedMedia.length > 0) {
-              Scroll() {
+              if (this.submitting) {
                 Row() {
-                  ForEach(this.selectedMedia, (item: MediaItem, index: number) => {
-                    Stack() {
-                      if (item.type === 'image') {
-                        Image(item.uri).width(96).height(96).borderRadius(8).objectFit(ImageFit.Cover)
-                      } else {
-                        Column() {
-                          Image($r('app.media.ic_video')).width(36).height(36).fillColor('#FFFFFF')
-                          Text(item.name).fontFamily(this.appFontFamily).fontSize(10).fontColor('#FFFFFF').maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis }).width(88).textAlign(TextAlign.Center).margin({ top: 4 })
-                        }
-                        .width(96).height(96).borderRadius(8).backgroundColor('rgba(0,0,0,0.4)')
-                        .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-                        if (item.duration && item.duration > 0) {
-                          Text(this.formatDurationMs(item.duration))
-                            .fontFamily(this.appFontFamily).fontSize(10).fontColor('#FFFFFF')
-                            .padding({ left: 4, right: 4, top: 1, bottom: 1 })
-                            .backgroundColor('#CC000000').borderRadius(3)
-                            .position({ bottom: 3, right: 3 })
-                        }
-                      }
-                      Stack() {
-                        Text('×').fontFamily(this.appFontFamily).fontSize(13).fontColor('#666666').textAlign(TextAlign.Center)
-                      }
-                      .width(18).height(18).borderRadius(9).backgroundColor('#FFFFFF')
-                      .position({ top: -5, right: -5 })
-                      .shadow({ radius: 4, color: '#33000000', offsetY: 1 })
-                    }
-                    .width(96).height(100)
-                    .onClick(() => {
-                      this.selectedMedia.splice(index, 1);
-                      this.selectedMedia = [...this.selectedMedia];
-                    })
-                    .margin({ right: 8 })
-                  }, (item: MediaItem) => item.uri)
+                  LoadingProgress().width(14).height(14)
+                  Text('发布中…')
+                    .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                    .fontColor(this.col().ink3)
+                    .margin({ left: 6 })
                 }
-                .width('100%').justifyContent(FlexAlign.Start)
-                .padding({ top: 12, bottom: 4 })
+                .width('100%').justifyContent(FlexAlign.Center).margin({ top: 10 })
               }
-                .scrollBar(BarState.Off)
-              .height(116)
-            }
 
-            if (this.showEmoji) {
-              Scroll() {
-                Grid() {
-                  ForEach(EMOJIS, (emoji: string) => {
-                    GridItem() {
-                      Text(emoji).fontFamily(this.appFontFamily).fontSize(24).textAlign(TextAlign.Center).width('100%').height(40)
-                    }
-                    .onClick(() => {
-                      this.content += emoji;
-                    })
-                  })
-                }
-                .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr')
-                .width('100%').padding(4)
-                .backgroundColor(cardBg(this.isDark))
-                .borderRadius(12)
-              }
-                .scrollBar(BarState.Off)
-              .height(200).width('100%')
+              Blank().height(118 + this.bottomInset)
             }
+            .width('100%')
+            .padding({ left: 16, right: 16 })
           }
-          .width('100%').padding(16)
-        }
           .scrollBar(BarState.Off)
-          .align(Alignment.TopStart)
-        .layoutWeight(1).width('100%')
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          .width('100%')
+          .layoutWeight(1)
+          .align(Alignment.Top)
+          .edgeEffect(EdgeEffect.Spring)
+        }
+        .width('100%').height('100%')
 
-        Row() {
-          Image($r('app.media.ic_emoji')).width(24).height(24)
-            .fillColor(this.showEmoji ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-            .onClick(() => { this.showEmoji = !this.showEmoji; })
-          if (this.activeField !== 'title') {
-            Image($r('app.media.ic_image_add')).width(24).height(24).fillColor(textSecondary(this.isDark)).margin({ left: 20 })
-              .onClick(() => { this.pickMedia(); })
-            Image($r('app.media.ic_video')).width(24).height(24).fillColor(textSecondary(this.isDark)).margin({ left: 20 })
-              .onClick(() => { this.pickVideos(); })
-          }
-          Blank()
-          Text('发布')
-            .width(64).height(26).textAlign(TextAlign.Center)
-            .backgroundColor(this.title.length > 0 && this.content.length > 0 && !this.uploading ? blendWithWhite(this.primaryColor, 0.35) : blendWithWhite(this.primaryColor, 0.25))
-            .fontColor(this.title.length > 0 && this.content.length > 0 && !this.uploading ? '#0B2E6C' : '#8B96B4')
-            .fontSize(15).fontWeight(FontWeight.Bold).borderRadius(12)
-            .onClick(() => {
-              if (this.title.length > 0 && this.content.length > 0 && !this.uploading && !this.submitting) {
-                this.submitThread();
+        this.bottomArea()
+      }
+      .width('100%').height('100%')
+    }
+    .titleBar({
+      content: {
+        title: { mainTitle: '发帖' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          label: '取消',
+          action: () => NavigationHelper.back()
+        },
+        menu: {
+          value: [
+            {
+              content: {
+                label: this.submitting ? '发布中' : '发布',
+                type: TextStyleMode.NORMAL,
+                isEnabled: this.canPublish(),
+                action: (): void => {
+                  if (this.canPublish()) void this.submitThread();
+                }
+              }
+            }
+          ]
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark,
+        this.canPublish() ? this.col().accent : this.col().line2,
+        this.canPublish() ? '#FFFFFF' : this.col().ink3),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
+  }
+
+  private mediaGridHeight(): number {
+    const count = this.selectedMedia.length + (this.selectedMedia.length < 9 ? 1 : 0);
+    return Math.ceil(count / 3) * 104;
+  }
+
+  @Builder
+  private optionRow(label: string, checked: boolean, onChange: (v: boolean) => void) {
+    Row() {
+      Text(label)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+        .fontColor(this.col().ink)
+      Blank()
+      Toggle({ type: ToggleType.Switch, isOn: checked })
+        .width(40).height(23)
+        .selectedColor(this.col().accent)
+        .onChange((v: boolean) => { onChange(v); })
+    }
+    .width('100%')
+    .height(46)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private bottomArea() {
+    Column() {
+      if (this.showEmoji) {
+        Scroll() {
+          Grid() {
+            ForEach(EMOJIS, (emoji: string) => {
+              GridItem() {
+                Text(emoji)
+                  .fontFamily(this.appFontFamily).fontSize(24)
+                  .textAlign(TextAlign.Center)
+                  .width('100%').height(40)
+                  .onClick(() => { this.content += emoji; this.scheduleDraftSave(); })
               }
             })
-        }
-        .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
-        .alignItems(VerticalAlign.Center)
-
-        if (this.submitting) {
-          Row() {
-            LoadingProgress().width(16).height(16)
-            Text('发布中...').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).margin({ left: 6 })
           }
-          .width('100%').justifyContent(FlexAlign.Center).padding({ top: 10, bottom: 2 })
+          .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr')
+          .width('100%')
+          .padding(6)
         }
-
-        Text('根据相关法律法规，请勿发布违规内容')
-          .fontFamily(this.appFontFamily).fontSize(12).fontColor('#FF4444').width('100%').textAlign(TextAlign.Center).padding({ top: 4, bottom: 14 })
-      }.width('100%').height('100%').justifyContent(FlexAlign.Start).backgroundColor(blendWithBg(this.primaryColor, 0.05, this.isDark, '#1E1E1E'))
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .scrollBar(BarState.Off)
+        .width('100%').height(184)
+        .backgroundColor(this.col().surface)
+        .borderRadius(22)
+        .margin({ left: 16, right: 16, bottom: 8 })
+        .shadow({ radius: 24, color: lumenFloatShadow(this.isDark), offsetY: 8 })
+      }
+      this.bottomToolbar()
     }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark)).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    
+    .width('100%')
   }
+
+  @Builder
+  private bottomToolbar() {
+    Row() {
+      Row() {
+        this.toolItem($r('sys.symbol.picture'), '图片', (): void => { void this.pickMedia(); })
+        this.toolItem($r('sys.symbol.video'), '视频', (): void => { void this.pickVideos(); })
+        this.toolItem($r('sys.symbol.face_smiling'), '表情', (): void => {
+          this.showEmoji = !this.showEmoji;
+        })
+        this.toolItem($r('sys.symbol.at'), '@', (): void => {
+          this.content += '@';
+        })
+        this.toolItem($r('sys.symbol.topic'), '话题', (): void => {
+          this.topicText += '#';
+        })
+      }
+      .height(56)
+      .borderRadius(28)
+      .backgroundColor(this.col().glass)
+      .backdropBlur(26)
+      .border({ width: 0.5, color: this.col().glassLine })
+      .shadow({ radius: 30, color: lumenFloatShadow(this.isDark), offsetY: 10 })
+      .padding({ left: 8, right: 8 })
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .margin({ bottom: 20 + this.bottomInset })
+  }
+
+  @Builder
+  private toolItem(symbol: Resource, label: string, action: () => void) {
+    Column() {
+      SymbolGlyph(symbol)
+        .width(22).height(22).fontSize(22)
+        .fontColor([this.col().ink2])
+      Text(label)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+        .fontColor(this.col().ink3)
+        .margin({ top: 3 })
+    }
+    .width(64)
+    .height(48)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => { action(); })
+  }
+
 
   private async pickMedia(): Promise<void> {
     try {
@@ -703,6 +1017,7 @@ struct NewThreadPage {
         }
       }
       await AddPostRepository.getInstance().createThread(this.forumName, this.forumId, this.title, fullContent, this.selectedTabId);
+      this.clearDraft();
       promptAction.showToast({ message: '发布成功', duration: 2000 });
       NavigationHelper.back();
     } catch (e) {

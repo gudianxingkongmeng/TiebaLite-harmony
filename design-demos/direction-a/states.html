@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>原生纸 · 状态语言</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#EDEFF3;color:#0E1116;font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:56px 60px 80px}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid #D8DCE3;padding-bottom:22px;margin-bottom:30px}
+.kicker{font-size:12px;letter-spacing:.16em;color:#6E7683;margin-bottom:10px}
+h1{font-size:38px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em}
+h1 em{font-style:normal;color:#0A59F7}
+.desc{font-size:13px;color:#565D69;line-height:1.7;max-width:390px;text-align:right}
+.grid{display:grid;grid-template-columns:repeat(4,300px);gap:24px}
+.cell .lab{display:flex;justify-content:space-between;font-size:11.5px;color:#6E7683;margin-bottom:8px}
+.cell .lab b{color:#0E1116;font-size:12.5px;font-weight:600}
+.frame{width:300px;height:667px;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 14px 34px rgba(16,24,40,.13);border:1px solid rgba(15,20,28,.08)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.note{margin-top:34px;font-size:11.5px;color:#6E7683;line-height:1.8;border-left:2px solid #0A59F7;padding-left:12px}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><div class="kicker">A / NATIVE PAPER · STATES</div><h1>原生纸 · <em>状态语言</em></h1></div>
+  <div class="desc">加载、空、错误、未登录共用一套结构：一个 64px 容器、一句主文案、一句可执行的副文案、最多两个动作。没有插画，也不靠表情符号。</div>
+</div>
+<div class="grid">
+  <div class="cell"><div class="lab"><b>加载中</b><span>feed · skeleton</span></div><div class="frame"><iframe src="screen.html?s=state-loading&t=light"></iframe></div></div>
+  <div class="cell"><div class="lab"><b>空态</b><span>收藏 · empty</span></div><div class="frame"><iframe src="screen.html?s=state-empty&t=light"></iframe></div></div>
+  <div class="cell"><div class="lab"><b>错误态</b><span>首页 · error</span></div><div class="frame"><iframe src="screen.html?s=state-error&t=light"></iframe></div></div>
+  <div class="cell"><div class="lab"><b>未登录</b><span>通知 · logged out</span></div><div class="frame"><iframe src="screen.html?s=state-logout&t=light"></iframe></div></div>
+</div>
+<div class="note">加载骨架沿用信息流的真实行高，避免内容跳动；错误态保留错误码与时间，方便反馈；空态只给一个去处，不堆三个按钮。</div>
+</body>
+</html>

@@ -3,14 +3,25 @@ import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
 import PreferencesManager from '../../core/storage/PreferencesManager';
-import { textAccent, pageBg, cardBg, cardRadius, textPrimary, textTertiary, dividerColor, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenSelectRow,
+  LumenToggleRow,
+  LumenNote,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 @Entry
 @Component
 struct SignInSettingsPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
+  private scroller: Scroller = new Scroller();
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @State autoSign: boolean = false;
   @State signNotify: boolean = false;
   @State signTime: number = 8;
@@ -24,8 +35,15 @@ struct SignInSettingsPage {
   private prefs: PreferencesManager = PreferencesManager.getInstance();
 
   async aboutToAppear(): Promise<void> {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
     for (let i = 0; i < 24; i++) {
       this.hours.push(i.toString().padStart(2, '0') + ':00');
     }
@@ -35,118 +53,141 @@ struct SignInSettingsPage {
     this.signWifiOnly = await this.prefs.getBoolean('sign_wifi_only', false);
     this.signBadge = await this.prefs.getBoolean('sign_badge', false);
   }
+
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark))
-          Text('签到设置').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
-        }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
-.position({ x: 0, y: 0 })
-.zIndex(2)
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-      Scroll() {
-        Column() {
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
 
-        Blank().height(46 + this.topInset)
-          Text('签到选项').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('自动签到').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.autoSign })
-                .onChange(async (v) => {
-                  this.autoSign = v;
-                  await this.prefs.putBoolean('auto_sign', v);
+              LumenSectionLabel({ isDark: this.isDark, title: '签到选项', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_key'),
+                  tone: 'amber',
+                  title: '自动签到',
+                  subtitle: '每天打开应用时自动签到',
+                  isOn: this.autoSign,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.autoSign = value;
+                    await this.prefs.putBoolean('auto_sign', value);
+                  }
                 })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('签到通知').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.signNotify })
-                .onChange(async (v) => {
-                  this.signNotify = v;
-                  await this.prefs.putBoolean('sign_notify', v);
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_notifications'),
+                  tone: 'teal',
+                  title: '签到通知',
+                  isOn: this.signNotify,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.signNotify = value;
+                    await this.prefs.putBoolean('sign_notify', value);
+                  }
                 })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('签到时间').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Select(this.hours.map((h: string): SelectOption => ({ value: h })))
-                .selected(this.signTime)
-                .value(this.hours[this.signTime])
-                .fontColor(textAccent(this.primaryColor, this.isDark))
-                .onSelect(async (idx: number) => {
-                  this.signTime = idx;
-                  await this.prefs.putInt('sign_time', idx);
+                LumenDivider({ isDark: this.isDark })
+                LumenSelectRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_refresh'),
+                  tone: 'amber',
+                  title: '签到时间',
+                  selected: this.signTime,
+                  fontFamily: this.appFontFamily,
+                  options: this.hours,
+                  onSelect: async (idx: number) => {
+                    this.signTime = idx;
+                    await this.prefs.putInt('sign_time', idx);
+                  }
                 })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('仅WiFi').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.signWifiOnly })
-                .onChange(async (v) => {
-                  this.signWifiOnly = v;
-                  await this.prefs.putBoolean('sign_wifi_only', v);
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_link'),
+                  tone: 'blue',
+                  title: '仅 WiFi',
+                  subtitle: '移动网络下不自动签到',
+                  isOn: this.signWifiOnly,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.signWifiOnly = value;
+                    await this.prefs.putBoolean('sign_wifi_only', value);
+                  }
                 })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('显示角标').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.signBadge })
-                .onChange(async (v) => {
-                  this.signBadge = v;
-                  await this.prefs.putBoolean('sign_badge', v);
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_star'),
+                  tone: 'amber',
+                  title: '显示角标',
+                  subtitle: '在图标上提示今日未签到',
+                  isOn: this.signBadge,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.signBadge = value;
+                    await this.prefs.putBoolean('sign_badge', value);
+                  }
                 })
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '自动签到在本机执行，不会把账号 Cookie 上传到第三方服务。'
+              })
+
+              Blank().height(76 + this.bottomInset)
             }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
           }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(pageBg(this.isDark))
-      }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .width('100%').layoutWeight(1)
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
     }
-    .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '签到设置' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
   }
 
   onBackPress(): boolean {
@@ -183,4 +224,3 @@ struct SignInSettingsPage {
     }
   }
 }
-

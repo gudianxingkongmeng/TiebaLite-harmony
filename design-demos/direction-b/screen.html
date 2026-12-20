@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=360, initial-scale=1, viewport-fit=cover">
+<title>浮光 · 贴吧 Lite</title>
+<style>
+:root{
+  --safe-top:44px; --safe-bottom:24px;
+  --bg:#F3F5F8; --surface:#FFFFFF; --surface-2:#EEF1F5;
+  --ink:#111418; --ink-2:#5A626E; --ink-3:#77808E;
+  --line:#E3E7EE; --line-2:#D7DDE6;
+  --accent:#0E8C7F; --accent-ink:#0B7A6F; --accent-weak:#DCF5EF;
+  --coral:#FF6B5E; --warn:#C27A13;
+  --glass:rgba(255,255,255,.66); --glass-line:rgba(255,255,255,.72);
+  --shadow:0 14px 34px rgba(18,30,44,.12);
+  --font:"Noto Sans SC","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+}
+html[data-theme="dark"]{
+  --bg:#070809; --surface:#121519; --surface-2:#1A1E24;
+  --ink:#F3F5F7; --ink-2:#A8B0BC; --ink-3:#8B94A1;
+  --line:#232830; --line-2:#303641;
+  --accent:#4FE0C8; --accent-ink:#7AF0DB; --accent-weak:#102A28;
+  --coral:#FF8A7A; --warn:#E0A458;
+  --glass:rgba(26,30,36,.72); --glass-line:rgba(255,255,255,.11);
+  --shadow:0 16px 40px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{width:360px;height:800px;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--font);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+button{font-family:inherit;color:inherit;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+.screen{position:relative;width:360px;height:800px;overflow:hidden;background:var(--bg)}
+.screen::before{
+  content:"";position:absolute;z-index:0;left:-60px;right:-60px;top:-160px;height:560px;pointer-events:none;
+  background:
+    radial-gradient(56% 52% at 22% 34%,rgba(126,238,215,.55),rgba(126,238,215,0) 70%),
+    radial-gradient(48% 46% at 82% 26%,rgba(154,194,255,.55),rgba(154,194,255,0) 72%),
+    radial-gradient(44% 40% at 58% 10%,rgba(255,206,188,.42),rgba(255,206,188,0) 70%);
+  filter:saturate(110%);
+}
+html[data-theme="dark"] .screen::before{
+  background:
+    radial-gradient(56% 52% at 22% 34%,rgba(25,116,104,.42),transparent 70%),
+    radial-gradient(48% 46% at 82% 26%,rgba(38,70,122,.42),transparent 72%),
+    radial-gradient(44% 40% at 58% 10%,rgba(94,52,42,.26),transparent 70%);
+}
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.status{position:absolute;z-index:60;top:0;left:0;right:0;height:44px;display:flex;align-items:center;
+  justify-content:space-between;padding:6px 22px 0;font-size:13.5px;font-weight:600;letter-spacing:.2px}
+.status .right{display:flex;align-items:center;gap:5px}
+.status svg{display:block}
+.hdsbar{position:absolute;z-index:50;top:0;left:0;right:0;height:100px;padding-top:44px;
+  background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(170%);
+  backdrop-filter:blur(26px) saturate(170%)}
+.nav{height:56px;display:flex;align-items:center;gap:6px;padding:0 16px}
+.nav .title{font-size:17px;font-weight:650;letter-spacing:.1px}
+.nav .left{display:flex;align-items:center;gap:8px;min-width:44px}
+.nav .spacer{flex:1}
+.nav .actions{display:flex;align-items:center;gap:2px;margin-right:-4px}
+.iconbtn{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.iconbtn:active{background:rgba(255,255,255,.4)}
+.back{width:36px;height:36px;border-radius:50%;margin-left:-8px;display:flex;align-items:center;justify-content:center}
+.navtext{font-size:14px;color:var(--accent-ink);font-weight:600}
+.navpill{height:30px;padding:0 14px;border-radius:15px;background:var(--accent);color:#fff;font-size:13px;font-weight:650;display:flex;align-items:center}
+html[data-theme="dark"] .navpill{color:#04211D}
+.fade{position:absolute;z-index:40;top:100px;left:0;right:0;height:32px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(243,245,248,.62),rgba(243,245,248,0))}
+html[data-theme="dark"] .fade{background:linear-gradient(to bottom,rgba(7,8,9,.6),rgba(7,8,9,0))}
+.page{position:absolute;z-index:1;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  padding-top:132px;padding-bottom:126px}
+.page::-webkit-scrollbar{display:none}
+.page.noTab{padding-bottom:calc(var(--safe-bottom) + 30px)}
+.page.hasReply{padding-bottom:calc(var(--safe-bottom) + 98px)}
+.page.hasManage{padding-bottom:calc(var(--safe-bottom) + 104px)}
+.tabbar{position:absolute;z-index:55;left:16px;right:16px;bottom:calc(20px + var(--safe-bottom));height:56px;border-radius:28px;
+  display:flex;background:var(--glass);-webkit-backdrop-filter:blur(28px) saturate(180%);
+  backdrop-filter:blur(28px) saturate(180%);border:.5px solid var(--glass-line);box-shadow:0 12px 30px rgba(16,30,46,.14)}
+html[data-theme="dark"] .tabbar{box-shadow:0 16px 38px rgba(0,0,0,.6)}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--ink-3);font-size:10px;font-weight:500;position:relative}
+.tab.on{color:var(--accent-ink);font-weight:650}
+.tab .dot{position:absolute;top:9px;right:26px;width:5px;height:5px;border-radius:50%;background:var(--coral)}
+.homebar{position:absolute;z-index:59;bottom:9px;left:50%;transform:translateX(-50%);width:120px;height:4px;border-radius:3px;background:var(--ink);opacity:.22}
+.avatar{border-radius:50%;object-fit:cover;background:var(--surface-2);flex:none}
+.meta{font-size:11.5px;color:var(--ink-3);line-height:1.4}
+.sp{flex:1}
+.composer-fade{position:absolute;z-index:54;left:0;right:0;bottom:0;height:126px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(243,245,248,0) 0%,var(--bg) 66%)}
+html[data-theme="dark"] .composer-fade{background:linear-gradient(to bottom,rgba(7,8,9,0) 0%,#070809 66%)}
+</style>
+<link rel="stylesheet" href="b.css">
+<link rel="stylesheet" href="b2.css">
+<link rel="stylesheet" href="b3.css">
+<link rel="stylesheet" href="b4.css">
+<link rel="stylesheet" href="b5.css">
+</head>
+<body>
+<div class="screen" id="screen"></div>
+<script src="base.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

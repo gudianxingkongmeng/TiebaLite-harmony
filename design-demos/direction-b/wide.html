@@ -1,0 +1,252 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN" data-w="board">
+<head>
+<meta charset="utf-8">
+<title>浮光 · 宽屏适配</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--surface2:#EEF1F5;--ink:#111418;--ink2:#5A626E;--ink3:#77808E;
+  --line:#E3E7EE;--line2:#D7DDE6;--accent:#0E8C7F;--accentInk:#0B7A6F;--accentWeak:#DCF5EF;
+  --coral:#FF6B5E;--glass:rgba(255,255,255,.72);--glassLine:rgba(255,255,255,.8);
+  --font:"Noto Sans SC","Microsoft YaHei",sans-serif
+}
+html[data-theme="dark"]{
+  --bg:#070809;--surface:#121519;--surface2:#1A1E24;--ink:#F3F5F7;--ink2:#A8B0BC;--ink3:#8B94A1;
+  --line:#232830;--line2:#303641;--accent:#4FE0C8;--accentInk:#7AF0DB;--accentWeak:#102A28;
+  --coral:#FF8A7A;--glass:rgba(26,30,36,.72);--glassLine:rgba(255,255,255,.11)
+}
+html,body{margin:0;padding:0}
+body{font-family:var(--font);background:#E9EEF3;color:#111418;-webkit-font-smoothing:antialiased}
+img{display:block}
+button{font-family:inherit;background:none;border:0;color:inherit;padding:0}
+.board{width:1440px;padding:52px 56px 72px;background:
+  radial-gradient(42% 26% at 14% 0%,rgba(126,238,215,.5),transparent 72%),
+  radial-gradient(40% 24% at 86% 0%,rgba(154,194,255,.46),transparent 72%),#E9EEF3}
+.bh{display:flex;align-items:flex-start;gap:28px;border-bottom:1px solid #D8E0E9;padding-bottom:24px}
+.bcode{font-size:76px;line-height:.9;font-weight:700;color:var(--accent);letter-spacing:-.05em}
+.bh h1{font-size:44px;line-height:1.1;margin:0 0 8px;letter-spacing:-.03em}
+.bh p{font-size:13px;line-height:1.75;color:#5A626E;max-width:650px;margin:0}
+.bh .tag{display:inline-flex;font-size:10px;color:var(--accent);background:rgba(14,140,127,.1);border-radius:10px;padding:3px 8px;margin:8px 5px 0 0}
+.specrow{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#D8E0E9;border:1px solid #D8E0E9;margin:22px 0 26px}
+.spec{background:#E9EEF3;padding:13px 15px}
+.spec dt{font-size:9.5px;letter-spacing:.1em;color:#77808E;margin-bottom:5px}
+.spec dd{margin:0;font-size:11.5px;line-height:1.65;color:#5A626E}
+.wall{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.card{background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.8);border-radius:18px;padding:18px;box-shadow:0 16px 36px rgba(18,34,50,.10)}
+.card h2{font-size:16px;margin:0 0 3px}
+.card .sub{font-size:10.5px;color:#77808E;margin-bottom:12px}
+.shot{border-radius:12px;overflow:hidden;border:1px solid rgba(15,28,40,.1);background:#fff}
+.shot iframe{display:block;border:0}
+.notes{display:flex;gap:22px;font-size:10.5px;line-height:1.7;color:#5A626E;margin-top:11px}
+.notes b{color:#111418;font-weight:600}
+.foot{margin-top:30px;border-top:1px solid #D8E0E9;padding-top:14px;font-size:10px;color:#77808E;display:flex;justify-content:space-between}
+
+/* app previews */
+body[data-w="phone"]{width:720px;height:900px;overflow:hidden;background:#DCE3EB}
+body[data-w="fold"]{width:840px;height:760px;overflow:hidden;background:#DCE3EB}
+body[data-w="tablet"]{width:1024px;height:768px;overflow:hidden;background:#DCE3EB}
+body[data-w="2in1"]{width:1280px;height:800px;overflow:hidden;background:#DCE3EB}
+body[data-w="phone"] .board,body[data-w="fold"] .board,body[data-w="tablet"] .board,body[data-w="2in1"] .board{display:none}
+#app{display:none}
+body[data-w="phone"] #app,body[data-w="fold"] #app,body[data-w="tablet"] #app,body[data-w="2in1"] #app{display:block;width:100%;height:100vh}
+.app{position:relative;width:100%;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+.app::before{content:"";position:absolute;left:-60px;right:-60px;top:-160px;height:520px;pointer-events:none;
+  background:radial-gradient(56% 52% at 22% 34%,rgba(126,238,215,.5),transparent 70%),radial-gradient(48% 46% at 82% 26%,rgba(154,194,255,.5),transparent 72%)}
+.status{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:10px;font-weight:600;position:relative;z-index:3}
+.top{position:absolute;z-index:4;left:0;right:0;top:24px;height:56px;display:flex;align-items:center;gap:8px;padding:0 18px;
+  background:var(--glass);backdrop-filter:blur(26px) saturate(170%);border-bottom:.5px solid var(--glassLine)}
+body[data-w="2in1"] .top{top:0;padding:0 20px 0 260px}
+.top .mtitle{font-size:16px;font-weight:650}
+.top .sp{flex:1}
+.iconbtn{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink2)}
+.branddot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accentWeak)}
+.shell{position:absolute;left:0;right:0;top:112px;bottom:0;display:flex;overflow:hidden}
+body[data-w="2in1"] .shell{top:88px}
+.rail{width:88px;flex:none;border-right:.5px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px;background:rgba(255,255,255,.35)}
+.rail .ri{width:60px;height:52px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:9px;color:var(--ink3)}
+.rail .ri.on{color:var(--accentInk);background:var(--accentWeak)}
+.rail .sp{flex:1}
+.sidebar{width:240px;flex:none;border-right:.5px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;background:rgba(255,255,255,.4)}
+.sb-brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px}
+.sb-brand .logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#0A5B56);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.sb-brand b{font-size:14px}
+.sb-user{display:flex;align-items:center;gap:8px;background:var(--surface);border:.5px solid var(--line);border-radius:14px;padding:9px;margin-bottom:12px}
+.sb-user img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.sb-user .n{font-size:11.5px;font-weight:600}
+.sb-user .s{font-size:9px;color:var(--ink3);margin-top:2px}
+.sb-nav{display:flex;flex-direction:column;gap:3px}
+.sb-nav .ni{display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border-radius:10px;font-size:11.5px;color:var(--ink2)}
+.sb-nav .ni.on{background:var(--accentWeak);color:var(--accentInk);font-weight:600}
+.sb-nav .sp{flex:1}
+.list{width:360px;flex:none;border-right:.5px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
+body[data-w="phone"] .list{width:100%;border:0}
+.list-h{padding:12px 14px 8px;display:flex;align-items:center;gap:8px;flex:none}
+.list-h .t{font-size:15px;font-weight:700}
+.list-h .sp{flex:1}
+.search{height:38px;border-radius:19px;background:var(--glass);border:.5px solid var(--glassLine);display:flex;align-items:center;gap:7px;padding:0 11px;font-size:11px;color:var(--ink3);margin:0 14px 8px;flex:none}
+.search .sp{flex:1}
+.listbody{flex:1;overflow:hidden;padding:0 12px}
+.row{display:flex;gap:9px;padding:10px 6px;border-radius:12px;align-items:flex-start;position:relative}
+.row.on{background:var(--accentWeak)}
+.row.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:2px;background:var(--accent)}
+.row img{width:54px;height:54px;border-radius:11px;object-fit:cover;flex:none}
+.row .rm{flex:1;min-width:0}
+.row .rt{font-size:12.5px;line-height:1.45;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .rb{font-size:9.5px;color:var(--accentInk);margin-bottom:3px}
+.row .rmeta{font-size:9px;color:var(--ink3);margin-top:4px}
+.detail{flex:1;min-width:0;overflow:hidden;position:relative;padding:16px 24px 0;display:flex;justify-content:center}
+.detail .inner{width:100%;max-width:720px}
+.dimg{width:100%;height:190px;border-radius:18px;object-fit:cover}
+.dtitle{font-size:20px;line-height:1.4;font-weight:700;margin:13px 0 8px}
+.dmeta{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--ink3)}
+.dmeta img{width:26px;height:26px;border-radius:50%;object-fit:cover}
+.dbody{font-size:12.5px;line-height:1.8;color:var(--ink2);margin-top:10px}
+.dbody p{margin:0 0 8px}
+.dacts{display:flex;gap:18px;border-top:.5px solid var(--line);margin-top:10px;padding:9px 0;font-size:10px;color:var(--ink3)}
+.dacts .like{margin-left:auto;color:var(--coral)}
+.replybar{position:absolute;z-index:3;left:24px;right:24px;bottom:18px;height:46px;border-radius:23px;background:var(--glass);
+  backdrop-filter:blur(24px) saturate(170%);border:.5px solid var(--glassLine);box-shadow:0 10px 26px rgba(12,28,44,.14);
+  display:flex;align-items:center;gap:7px;padding:0 7px 0 8px;max-width:720px;margin:0 auto}
+.replybar img{width:30px;height:30px;border-radius:50%;object-fit:cover}
+.replybar .ph{flex:1;font-size:11px;color:var(--ink3)}
+.replybar .send{width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px}
+.tabbar{position:absolute;z-index:5;left:50%;transform:translateX(-50%);bottom:18px;height:54px;width:420px;border-radius:27px;
+  background:var(--glass);backdrop-filter:blur(26px) saturate(170%);border:.5px solid var(--glassLine);box-shadow:0 12px 28px rgba(12,28,44,.16);
+  display:flex;align-items:center;justify-content:space-around}
+.tabbar span{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:9px;color:var(--ink3)}
+.tabbar span.on{color:var(--accentInk);font-weight:600}
+body[data-w="phone"] .tabbar{width:420px}
+body[data-w="fold"] .tabbar{width:328px;left:180px}
+body[data-w="tablet"] .tabbar,body[data-w="2in1"] .tabbar{display:none}
+body[data-w="phone"] .shell{overflow-y:auto}
+body[data-w="phone"] .detail{display:none}
+body[data-w="phone"] .list{width:100%;border:0}
+body[data-w="fold"] .list,body[data-w="tablet"] .list{display:flex}
+body[data-w="fold"] .rail,body[data-w="phone"] .rail,body[data-w="phone"] .sidebar,body[data-w="fold"] .sidebar,body[data-w="tablet"] .sidebar{display:none}
+body[data-w="tablet"] .detail,body[data-w="2in1"] .detail{display:flex}
+body[data-w="fold"] .detail{display:flex}
+
+/* phone feed */
+.feed{max-width:680px;margin:0 auto;padding:0 20px}
+.feed .search{margin:0 0 10px}
+.pcard .pico{width:30px;height:30px;margin:12px 11px 0;border-radius:8px;overflow:hidden}
+.pcard .pico img{width:100%;height:100%;object-fit:cover}
+.hero{position:relative;height:220px;border-radius:22px;overflow:hidden;margin-top:10px;box-shadow:0 16px 36px rgba(12,30,44,.16)}
+.hero img{width:100%;height:100%;object-fit:cover}
+.hero .g{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(6,12,20,.05) 26%,rgba(6,12,20,.72) 100%)}
+.hero .tag{position:absolute;left:12px;top:12px;background:rgba(10,16,22,.42);backdrop-filter:blur(8px);color:#fff;border-radius:12px;padding:4px 9px;font-size:10px}
+.hero .pick{position:absolute;right:12px;top:12px;background:rgba(255,255,255,.2);border:.5px solid rgba(255,255,255,.4);color:#fff;border-radius:12px;padding:4px 9px;font-size:9px}
+.hero h2{position:absolute;left:14px;right:14px;bottom:12px;color:#fff;font-size:20px;line-height:1.3;margin:0}
+.feedgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.pcard{background:var(--surface);border:.5px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 8px 22px rgba(20,34,52,.06)}
+.pcard img{width:100%;height:120px;object-fit:cover}
+.pcard .pad{padding:10px 11px}
+.pcard h3{font-size:13px;line-height:1.45;margin:0 0 5px}
+.pcard p{font-size:10px;line-height:1.5;color:var(--ink3);margin:0}
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="bh">
+    <div class="bcode">B</div>
+    <div>
+      <h1>浮光 · 宽屏适配</h1>
+      <p>同一套浮光 token，在 720 宽手机、840 折叠展开、1024 平板、1280 2in1 上的退化方式。原则：内容有最大宽度，导航随宽度升级，底栏不为宽屏硬撑。</p>
+      <span class="tag">content max 680</span><span class="tag">reading max 720</span><span class="tag">HDS 56+32</span>
+    </div>
+  </div>
+  <div class="specrow">
+    <div class="spec"><dt>WIDE PHONE · 600–839</dt><dd>单栏内容 680 居中；底栏 max 420；卡片不横跨整屏。</dd></div>
+    <div class="spec"><dt>FOLD · 840–1023</dt><dd>列表 360 + 详情；底栏缩到列表下方 328，不再横跨两栏。</dd></div>
+    <div class="spec"><dt>TABLET · 1024–1199</dt><dd>88 icon rail + 360 列表 + 详情；底栏移除，导航进 rail。</dd></div>
+    <div class="spec"><dt>2IN1 · ≥1200</dt><dd>240 sidebar + 360 列表 + 详情；顶栏退化为窗口标题条。</dd></div>
+  </div>
+  <div class="wall" id="wall"></div>
+  <div class="foot"><span>B / LUMEN · Adaptive layout</span><span>2026-12 · TiebaLite 04</span></div>
+</div>
+<div id="app"></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const W = Q.get('w') || 'board';
+document.documentElement.dataset.w = W;
+document.body.dataset.w = W;
+if (W !== 'board') {
+  document.title = '浮光 · ' + W;
+  const img = '../assets/';
+  const ic = (n, s=20) => {
+    const p = {
+      home:'<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+      compass:'<circle cx="12" cy="12" r="8.2"/><path d="m15.2 8.8-2 4.4-4.4 2 2-4.4z"/>',
+      bell:'<path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/>',
+      user:'<circle cx="12" cy="8" r="3.4"/><path d="M5 20c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6"/>',
+      search:'<circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/>',
+      edit:'<path d="m14.5 4.5 5 5L9 20H4v-5z"/><path d="m12.5 6.5 5 5"/>',
+      more:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+      sliders:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+      star:'<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>'
+    }[n] || '';
+    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  };
+  const tab = `<div class="tabbar"><span class="on">${ic('home',20)}首页</span><span>${ic('compass',20)}发现</span><span>${ic('bell',20)}通知</span><span>${ic('user',20)}我的</span></div>`;
+  const top = (title='贴吧', extra='') => `<div class="status"><span>23:26</span><span>5G · 100%</span></div>
+    <div class="top"><span class="branddot"></span><span class="mtitle">${title}</span><span class="sp"></span>${extra || `<span class="iconbtn">${ic('edit',19)}</span>`}</div>`;
+  const search = `<div class="search">${ic('search',16)}<span>搜索贴吧、帖子、用户</span><span class="sp"></span>${ic('sliders',15)}</div>`;
+  const rows = [
+    { t:'这是在干嘛？配上了？', b:'穿越火线 · 深白色灬的思念', img:img+'post_esports.jpg', ico:img+'post_esports.jpg', on:true },
+    { t:'客场拿一分能接受，但这换人真看不懂', b:'山东泰山 · 鲁能看台老张', img:'', ico:img+'bar_taishan.jpg' },
+    { t:'翻出 2011 年的上网本，居然还能开机', b:'windows7 · 老机器收藏家', img:'', ico:img+'bar_win7.jpg' },
+    { t:'这脚外脚背，像极了 2015 年的那支巴萨', b:'巴塞罗那 · 诺坎普的晚风', img:'', ico:img+'bar_barca.jpg' },
+    { t:'教育指导很重要', b:'心理学 · s655274', img:img+'post_office.jpg', ico:img+'bar_psych.jpg' }
+  ];
+  const list = `<section class="list">
+    <div class="list-h"><span class="t">首页</span><span class="sp"></span><span style="font-size:10px;color:var(--ink3)">关注的吧 · 新帖</span></div>
+    ${search}
+    <div class="listbody">${rows.map(r=>`<div class="row ${r.on?'on':''}">${r.img?`<img src="${r.img}" alt="">`:''}<div class="rm"><div class="rb">${r.b}</div><div class="rt">${r.t}</div><div class="rmeta">${r.on?'2 分钟前 · 114 回复':'今天 · 64 回复'}</div></div></div>`).join('')}</div>
+  </section>`;
+  const detail = `<section class="detail"><div class="inner">
+    <img class="dimg" src="${img}post_esports.jpg" alt="">
+    <h1 class="dtitle">这是在干嘛？配上了？</h1>
+    <div class="dmeta"><img src="${img}avatar_post.jpg" alt=""><span>深白色灬的思念</span><span>·</span><span>12-10 11:38</span><span>·</span><span>1F</span><span style="margin-left:auto;color:var(--accentInk)">+ 关注</span></div>
+    <div class="dbody"><p>看直播截的，这俩人站位也太巧了，弹幕全在刷配上了。有没有老哥知道这是哪个环节？</p><p>左边那位一直在比划，中间这位粉头发的嘉宾表情也很微妙。红框是我后来加的，原图没这么明显。</p></div>
+    <div class="dacts"><span>分享 16</span><span>回复 114</span><span class="like">♥ 927</span></div>
+    </div><div class="replybar"><img src="${img}avatar_user.jpg"><span class="ph">写回复...</span><span class="send">➤</span></div></section>`;
+  let shell = '';
+  if (W === 'phone') {
+    shell = `<div class="feed">
+      ${search}
+      <div class="hero"><img src="${img}post_esports.jpg"><div class="g"></div><span class="tag">穿越火线 · Lv.14</span><h2>这是在干嘛？配上了？</h2></div>
+      <div class="feedgrid">${rows.slice(1,5).map(r=>`<div class="pcard">${r.img?`<img src="${r.img}">`:`<div class="pico"><img src="${r.ico}" alt=""></div>`}<div class="pad"><h3>${r.t}</h3><p>${r.b.split(' · ')[0]} · 今天</p></div></div>`).join('')}</div>
+    </div>`;
+  } else if (W === 'fold') {
+    shell = list + detail;
+  } else if (W === 'tablet') {
+    shell = `<aside class="rail"><div class="ri on">${ic('home',20)}首页</div><div class="ri">${ic('compass',20)}发现</div><div class="ri">${ic('bell',20)}通知</div><div class="ri">${ic('user',20)}我的</div><div class="sp"></div><div class="ri">${ic('sliders',20)}设置</div></aside>` + list + detail;
+  } else {
+    shell = `<aside class="sidebar"><div class="sb-brand"><span class="logo">贴</span><b>贴吧 Lite</b></div>
+      <div class="sb-user"><img src="${img}avatar_user.jpg"><div><div class="n">古典星空梦</div><div class="s">Lv.14 · 连续签到 12 天</div></div></div>
+      <div class="sb-nav"><div class="ni on">${ic('home',18)}首页</div><div class="ni">${ic('compass',18)}发现</div><div class="ni">${ic('bell',18)}通知</div><div class="ni">${ic('user',18)}我的</div><div class="ni">${ic('star',18)}收藏</div><div class="sp"></div><div class="ni">${ic('sliders',18)}设置</div></div></aside>` + list + detail;
+  }
+  const top2 = `<div class="top"><span class="branddot"></span><span class="mtitle">贴吧 Lite</span><span class="sp"></span><span class="iconbtn">${ic('more',19)}</span></div>`;
+  document.getElementById('app').innerHTML = `<div class="app">${W==='2in1'?top2:top()}<div class="shell">${shell}</div>${W==='phone'||W==='fold'?tab:''}</div>`;
+} else {
+  const previews = [
+    { w:'phone', t:'宽屏手机', s:'720 × 900', scale:.5, ww:720, hh:900, note:'内容 680 居中，底栏 max 420；两列卡片不拉宽。' },
+    { w:'fold', t:'折叠展开', s:'840 × 760', scale:.45, ww:840, hh:760, note:'列表 360 + 详情；底栏 328 收进列表列。' },
+    { w:'tablet', t:'平板', s:'1024 × 768', scale:.4, ww:1024, hh:768, note:'88 icon rail + 360 列表 + 详情；底栏移除。' },
+    { w:'2in1', t:'2in1', s:'1280 × 800', scale:.35, ww:1280, hh:800, note:'240 sidebar + 360 列表 + 680 详情；顶栏退化为窗口标题条。' }
+  ];
+  document.getElementById('wall').innerHTML = previews.map(p => `
+    <div class="card">
+      <h2>${p.t}</h2><div class="sub">${p.s} · 实际尺寸预览</div>
+      <div class="shot" style="width:${p.ww*p.scale}px;height:${p.hh*p.scale}px">
+        <iframe src="wide.html?w=${p.w}" style="width:${p.ww}px;height:${p.hh}px;transform:scale(${p.scale});transform-origin:0 0"></iframe>
+      </div>
+      <div class="notes"><b>${p.w.toUpperCase()}</b> · ${p.note}</div>
+    </div>`).join('');
+}
+</script>
+</body>
+</html>
+
+

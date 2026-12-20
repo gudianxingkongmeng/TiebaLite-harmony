@@ -45,9 +45,9 @@ export interface ThemeDefinition {
 
 export const BUILTIN_THEMES: ThemeDefinition[] = [
   {
-    name: '宝石蓝', primaryLight: '#475D92', primaryDark: '#B0C6FF',
-    secondaryLight: '#575E71', secondaryDark: '#C0C6DC',
-    tertiaryLight: '#5F5791', tertiaryDark: '#C8BFFF', swatch: '#4477E0'
+    name: '浮光', primaryLight: '#0E8C7F', primaryDark: '#4FE0C8',
+    secondaryLight: '#D9584B', secondaryDark: '#FF8A7A',
+    tertiaryLight: '#3B6EA8', tertiaryDark: '#8FB8E8', swatch: '#0E8C7F'
   },
   {
     name: '葡萄紫', primaryLight: '#6E528A', primaryDark: '#DAB9F9',

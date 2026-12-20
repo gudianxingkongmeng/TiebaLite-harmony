@@ -30,8 +30,6 @@ interface ImageCompleteInfo {
 @Entry
 @Component
 struct PhotoViewPage {
-  @StorageLink('isDarkTheme') isDark: boolean = false;
-  @StorageLink('showSwiperDots') showSwiperDots: boolean = true;
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @State items: PicItem[] = [];
   @State currentIndex: number = 0;
@@ -46,6 +44,9 @@ struct PhotoViewPage {
   @State hasNext: boolean = false;
   @State hasPrev: boolean = false;
   @State showActions: boolean = true;
+  // 当前图片加载失败 / 已加载：只对当前页生效，切图后自动复位
+  @State imgError: boolean = false;
+  @State imgLoaded: boolean = false;
   @State zoomScale: number = 1;
   @State offsetX: number = 0;
   @State offsetY: number = 0;
@@ -67,6 +68,8 @@ struct PhotoViewPage {
   private _loadingWindow: boolean = false;
   private _alive: boolean = true;
   private _sharePaths: Map<number, string> = new Map();
+  /** 已成功解码的图片 picId；Swiper 预加载邻居图时也要记账，避免切页后一直转圈 */
+  private _loadedIds: Set<string> = new Set();
 
   aboutToAppear(): void {
     this._alive = true;
@@ -338,6 +341,24 @@ struct PhotoViewPage {
     }
   }
 
+  private copyImageLink(): void {
+    const item = this.items[this.currentIndex];
+    if (!item || !item.url) {
+      promptAction.showToast({ message: '复制失败' });
+      return;
+    }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, item.url);
+      pasteboard.getSystemPasteboard().setData(data).then(() => {
+        promptAction.showToast({ message: '图片链接已复制' });
+      }).catch(() => {
+        promptAction.showToast({ message: '复制失败' });
+      });
+    } catch (e) {
+      promptAction.showToast({ message: '复制失败' });
+    }
+  }
+
   aboutToDisappear(): void {
     this._alive = false;
     if (this._singleTapTimer >= 0) {
@@ -531,41 +552,93 @@ struct PhotoViewPage {
       Swiper() {
         ForEach(this.items, (item: PicItem, index: number) => {
           Stack() {
-            Image(item.url)
-              .width('100%').height('100%')
-              .objectFit(ImageFit.Contain)
-              .onComplete((event?: ImageCompleteInfo): void => {
-                // 记录原始像素尺寸，放大后据此限制平移范围
-                if (index === this.currentIndex && event) {
-                  if (event.width && event.width > 0) this.curImgW = event.width;
-                  if (event.height && event.height > 0) this.curImgH = event.height;
+            if (!(index === this.currentIndex && this.imgError)) {
+              Image(item.url)
+                .width('100%').height('100%')
+                .objectFit(ImageFit.Contain)
+                .onComplete((event?: ImageCompleteInfo): void => {
+                  // 记录原始像素尺寸，放大后据此限制平移范围
+                  this._loadedIds.add(item.picId);
+                  if (index === this.currentIndex) {
+                    this.imgError = false;
+                    this.imgLoaded = true;
+                    if (event) {
+                      if (event.width && event.width > 0) this.curImgW = event.width;
+                      if (event.height && event.height > 0) this.curImgH = event.height;
+                    }
+                  }
+                })
+                .onError((): void => {
+                  this._loadedIds.delete(item.picId);
+                  if (index === this.currentIndex) {
+                    this.imgError = true;
+                    this.imgLoaded = false;
+                  }
+                })
+                // 单击切换操作栏；300ms 内的第二次点击视为双击，切换缩放。
+                // 刻意复用已有的 onClick，而不是新增 TapGesture —— 之前反复尝试过
+                // count:2 / 单击手势 / priorityGesture，都会和 Swiper 抢手势，
+                // 结果连原有的捏合和平移也一起失效。onClick 已经能稳定收到点击。
+                .onClick((event: ClickEvent): void => {
+                  this.handleTapAt(Number(event.x || 0), Number(event.y || 0));
+                })
+                // scale 和 translate 必须成对存在。之前误删了 scale 只留 translate，
+                // 表现为「图片往中心位移但不放大」——offset 生效、zoom 不生效。
+                .scale({ x: this.zoomScale, y: this.zoomScale })
+                .translate({ x: this.offsetX, y: this.offsetY })
+                // 列表态只负责「起手缩放」：双指与 Swiper 的单指横滑不冲突。
+                // 单指平移不能挂在这里，否则会被 Swiper 抢走。
+                // 平移由下面的覆盖层在放大后独占处理。
+                .gesture(
+                  PinchGesture({ distance: 1 })
+                    .onActionStart((): void => { this._pinchBaseScale = this.zoomScale;; })
+                    .onActionUpdate((event: GestureEvent): void => {
+                      this.zoomScale = Math.max(1, Math.min(5, this._pinchBaseScale * event.scale));
+                      this.clampOffsets();
+                    })
+                    .onActionEnd((): void => {
+                      if (this.zoomScale <= 1.001) { this.resetZoom(); } else { this.clampOffsets(); }
+                    })
+                )
+            }
+
+            if (index === this.currentIndex && !this.imgLoaded && !this.imgError) {
+              LoadingProgress()
+                .width(28).height(28)
+                .color('rgba(255,255,255,0.55)')
+                .hitTestBehavior(HitTestMode.None)
+            }
+
+            if (index === this.currentIndex && this.imgError) {
+              Column() {
+                Row() {
+                  Image($r('app.media.ic_warning')).width(22).height(22).fillColor('#FFFFFF')
                 }
-              })
-              // 单击切换操作栏；300ms 内的第二次点击视为双击，切换缩放。
-              // 刻意复用已有的 onClick，而不是新增 TapGesture —— 之前反复尝试过
-              // count:2 / 单击手势 / priorityGesture，都会和 Swiper 抢手势，
-              // 结果连原有的捏合和平移也一起失效。onClick 已经能稳定收到点击。
-              .onClick((event: ClickEvent): void => {
-                this.handleTapAt(Number(event.x || 0), Number(event.y || 0));
-              })
-              // scale 和 translate 必须成对存在。之前误删了 scale 只留 translate，
-              // 表现为「图片往中心位移但不放大」——offset 生效、zoom 不生效。
-              .scale({ x: this.zoomScale, y: this.zoomScale })
-              .translate({ x: this.offsetX, y: this.offsetY })
-              // 列表态只负责「起手缩放」：双指与 Swiper 的单指横滑不冲突。
-              // 单指平移不能挂在这里，否则会被 Swiper 抢走。
-              // 平移由下面的覆盖层在放大后独占处理。
-              .gesture(
-                PinchGesture({ distance: 1 })
-                  .onActionStart((): void => { this._pinchBaseScale = this.zoomScale;; })
-                  .onActionUpdate((event: GestureEvent): void => {
-                    this.zoomScale = Math.max(1, Math.min(5, this._pinchBaseScale * event.scale));
-                    this.clampOffsets();
-                  })
-                  .onActionEnd((): void => {
-                    if (this.zoomScale <= 1.001) { this.resetZoom(); } else { this.clampOffsets(); }
-                  })
-              )
+                .width(52).height(52)
+                .justifyContent(FlexAlign.Center)
+                .borderRadius(16)
+                .backgroundColor('rgba(255,255,255,0.12)')
+                Text('图片加载失败')
+                  .fontFamily(this.appFontFamily)
+                  .fontSize(13)
+                  .fontColor('#D9FFFFFF')
+                  .margin({ top: 12 })
+                Text('重试')
+                  .fontFamily(this.appFontFamily)
+                  .fontSize(12)
+                  .fontColor('#FFFFFF')
+                  .padding({ left: 20, right: 20, top: 7, bottom: 7 })
+                  .borderRadius(16)
+                  .border({ width: 1, color: 'rgba(255,255,255,0.5)' })
+                  .margin({ top: 14 })
+                  .onClick((): void => { this.imgError = false; })
+              }
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+            }
+
             if (this.isGifUrl(item.url)) {
               Text('GIF').fontFamily(this.appFontFamily).fontSize(11).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
                 .padding({ left: 5, right: 5, top: 2, bottom: 2 })
@@ -584,7 +657,8 @@ struct PhotoViewPage {
       }
       .index(this.currentIndex)
       .loop(true)
-      .indicator(this.showSwiperDots)
+      // B 用「1 / 3 + 缩略图」表达位置，不再叠一组圆点
+      .indicator(false)
       .width('100%').height('100%')
       .backgroundColor('#000000')
       // 放大后停掉翻页，避免拖动看图时误触发切图；缩回 1 倍自动恢复。
@@ -599,6 +673,9 @@ struct PhotoViewPage {
         }
         this.currentIndex = idx;
         this.resetZoom();
+        this.imgError = false;
+        const loadedItem = this.items[idx];
+        this.imgLoaded = loadedItem ? this._loadedIds.has(loadedItem.picId) : false;
         this.curImgW = 0;
         this.curImgH = 0;
         this.ensureCurrentImageCached();
@@ -697,45 +774,11 @@ struct PhotoViewPage {
       })
 
       if (this.showActions) {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(26).height(26).fillColor('#FFFFFF')
-            .onClick(() => router.back())
-          Blank()
-          if (this.items.length > 0) {
-            // totalKnown 为 false（picPage 未返回总数）时，至少显示已加载数量，
-            // 避免计数整块消失让用户以为功能坏了
-            Text(`${this.currentIndex + 1}/${this.displayTotal}`)
-              .fontFamily(this.appFontFamily).fontSize(16).fontColor('#FFFFFF')
-          }
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8 + this.topInset, bottom: 8 })
-        .backgroundColor('#66000000')
-        // 灰底铺到状态栏后面，避免状态栏区域透出图片
-        .position({ top: 0 })
+        this.TopBar()
       }
 
       if (this.showActions) {
-        Row() {
-          Blank()
-          Row() {
-            Image($r('app.media.ic_download')).width(18).height(18).fillColor('#FFFFFF')
-            Text('保存').fontFamily(this.appFontFamily).fontSize(16).fontColor('#FFFFFF').margin({ left: 4 })
-          }
-          .padding(8)
-          .onClick(() => { this.saveCurrentImage(); })
-          Row() {
-            Image($r('app.media.ic_share')).width(18).height(18).fillColor('#FFFFFF')
-            Text('分享').fontFamily(this.appFontFamily).fontSize(16).fontColor('#FFFFFF').margin({ left: 4 })
-          }
-          .padding(8).margin({ left: 8 })
-          .onClick(() => { void this.shareCurrentImage(); })
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: this.bottomInset })
-        .backgroundColor('#66000000')
-        // 灰底铺到手指导航条后面，避免最底部透出图片
-        .position({ bottom: 0 })
+        this.BottomPanel()
       }
     }
     .width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -743,7 +786,139 @@ struct PhotoViewPage {
     // 否则顶栏、指示器和整层容器会跟着一起缩放。
   }
 
+  @Builder
+  private TopBar() {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Row() {
+          Row() {
+            Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor('#FFFFFF')
+          }
+          .width(40).height(40)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(20)
+          .onClick(() => NavigationHelper.back())
+
+          Blank()
+
+          Row() {
+            Image($r('app.media.ic_more_vert')).width(20).height(20).fillColor('#FFFFFF')
+          }
+          .width(40).height(40)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(20)
+          .bindMenu([
+            {
+              value: '保存到相册',
+              action: () => { void this.saveCurrentImage(); }
+            },
+            {
+              value: '分享',
+              action: () => { void this.shareCurrentImage(); }
+            },
+            {
+              value: '复制链接',
+              action: () => this.copyImageLink()
+            }
+          ])
+        }
+        .width('100%')
+        .padding({ left: 24, right: 24 })
+
+        if (this.items.length > 0) {
+          // totalKnown 为 false（picPage 未返回总数）时，至少显示已加载数量，
+          // 避免计数整块消失让用户以为功能坏了
+          Text(`${this.currentIndex + 1} / ${this.displayTotal}`)
+            .fontFamily(this.appFontFamily)
+            .fontSize(11)
+            .fontColor('rgba(255,255,255,0.82)')
+            .letterSpacing(0.5)
+            .hitTestBehavior(HitTestMode.None)
+        }
+      }
+      .width('100%')
+      .height(44)
+    }
+    .width('100%')
+    .padding({ top: this.topInset + 6, bottom: 8 })
+    .linearGradient({
+      angle: 180,
+      colors: [['rgba(0,0,0,0.62)', 0], ['rgba(0,0,0,0)', 1]]
+    })
+    .position({ top: 0 })
+    .transition(TransitionEffect.opacity(0))
+  }
+
+  @Builder
+  private BottomPanel() {
+    Column() {
+      if (this.items.length > 1) {
+        Row() {
+          ForEach(this.items, (item: PicItem, index: number) => {
+            // 只画当前图前后各两张，避免长图集把缩略图条撑爆
+            if (index >= this.currentIndex - 2 && index <= this.currentIndex + 2) {
+              Image(item.url)
+                .width(46).height(46)
+                .objectFit(ImageFit.Cover)
+                .borderRadius(8)
+                .opacity(index === this.currentIndex ? 1 : 0.45)
+                .border({
+                  width: 1.5,
+                  color: index === this.currentIndex ? '#FFFFFF' : 'rgba(255,255,255,0)'
+                })
+                .onClick(() => {
+                  this.currentIndex = index;
+                  this.resetZoom();
+                  this.imgError = false;
+                  const thumbItem = this.items[index];
+                  this.imgLoaded = thumbItem ? this._loadedIds.has(thumbItem.picId) : false;
+                  this.ensureCurrentImageCached();
+                  this.maybeLoadWindows();
+                })
+            }
+          }, (item: PicItem) => item.picId)
+        }
+        .width('100%')
+        .margin({ bottom: 14 })
+      }
+
+      Row() {
+        this.ActionItem($r('app.media.ic_download'), '保存', () => { void this.saveCurrentImage(); })
+        this.ActionItem($r('app.media.ic_share'), '分享', () => { void this.shareCurrentImage(); })
+        this.ActionItem($r('app.media.ic_link'), '复制链接', () => this.copyImageLink())
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ left: 24, right: 24, top: 44, bottom: 18 + this.bottomInset })
+    .linearGradient({
+      angle: 0,
+      colors: [['rgba(0,0,0,0)', 0], ['rgba(0,0,0,0.06)', 0.45], ['rgba(0,0,0,0.5)', 1]]
+    })
+    .position({ bottom: 0 })
+    .transition(TransitionEffect.opacity(0))
+  }
+
+  @Builder
+  private ActionItem(icon: Resource, label: string, cb: () => void) {
+    Row() {
+      Image(icon).width(18).height(18).fillColor('#FFFFFF')
+      Text(label)
+        .fontFamily(this.appFontFamily)
+        .fontSize(11)
+        .fontColor('rgba(255,255,255,0.82)')
+        .margin({ left: 5 })
+    }
+    .height(36)
+    .margin({ right: 24 })
+    .onClick(cb)
+  }
+
   onBackPress(): boolean {
+    if (this.zoomScale > 1.001) {
+      this.resetZoom();
+      return true;
+    }
     NavigationHelper.markBack();
     return false;
   }

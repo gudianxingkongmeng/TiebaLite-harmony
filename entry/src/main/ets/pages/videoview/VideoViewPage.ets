@@ -15,6 +15,9 @@ struct VideoViewPage {
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @State videoUrl: string = '';
   @State posterUrl: string = '';
+  @State videoTitle: string = '';
+  @State videoAuthor: string = '';
+  @State videoForum: string = '';
   @State startSec: number = 0;
   @State videoAspect: number = 16 / 9;
   @State totalDuration: number = 0;
@@ -73,6 +76,10 @@ struct VideoViewPage {
       const rawUrl = (params.videoUrl as string) || '';
       this.videoUrl = rawUrl.startsWith('http://') ? 'https://' + rawUrl.substring(7) : rawUrl;
       this.posterUrl = (params.posterUrl as string) || '';
+      // 标题/作者/来源为可选参数：现有调用方不传时自动退回「视频 · 比例 · 时长」
+      this.videoTitle = (params.title as string) || '';
+      this.videoAuthor = (params.author as string) || (params.userName as string) || '';
+      this.videoForum = (params.forumName as string) || '';
       this.startSec = Number(params.startPosition || 0) || 0;
       const paramDur = Number(params.videoDuration || 0);
       if (paramDur > 0) {
@@ -219,32 +226,135 @@ struct VideoViewPage {
       void this.setOrientation(false);
     }
     NavigationHelper.markBack();
-    router.back();
+    NavigationHelper.back();
+  }
+
+  /** 视频按 contain 居中后在屏幕上的底边；用于把说明放在黑底空白区 */
+  private stageBottomY(): number {
+    const availW = (this.screenW > 0 ? this.screenW : 360) - (this.isLandscape ? 0 : 16);
+    const availH = this.screenH > 0 ? this.screenH : 780;
+    const aspect = this.videoAspect > 0 ? this.videoAspect : 16 / 9;
+    const stageW = Math.min(availW, availH * aspect);
+    const stageH = stageW / aspect;
+    return (availH + stageH) / 2;
+  }
+
+  private hasCaptionRoom(): boolean {
+    if (this.screenH <= 0) return false;
+    return this.stageBottomY() + 40 < this.screenH - this.navBarH - 118;
+  }
+
+  private captionTop(): number {
+    const h = this.screenH > 0 ? this.screenH : 780;
+    const top = this.stageBottomY() + 14;
+    const maxTop = h - this.navBarH - 128;
+    return top < maxTop ? top : maxTop;
+  }
+
+  private formatTime(sec: number): string {
+    const total = Math.max(0, Math.floor(sec));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  private captionText(): string {
+    const aspect = this.videoAspect > 0 ? this.videoAspect : 16 / 9;
+    let ratio = '16:9';
+    if (Math.abs(aspect - 16 / 9) < 0.06) {
+      ratio = '16:9';
+    } else if (Math.abs(aspect - 9 / 16) < 0.06) {
+      ratio = '9:16';
+    } else if (Math.abs(aspect - 1) < 0.06) {
+      ratio = '1:1';
+    } else if (Math.abs(aspect - 4 / 3) < 0.06) {
+      ratio = '4:3';
+    } else {
+      ratio = aspect.toFixed(2) + ':1';
+    }
+    const duration = this.totalDuration > 0 ? ' · ' + this.formatTime(this.totalDuration) : '';
+    return '视频 · ' + ratio + duration;
+  }
+
+  private captionSource(): string {
+    if (this.videoAuthor.length === 0 && this.videoForum.length === 0) return '';
+    let s = '视频来自';
+    if (this.videoAuthor.length > 0) s += ' ' + this.videoAuthor;
+    if (this.videoForum.length > 0) s += ' · ' + this.videoForum + '吧';
+    return s;
   }
 
   build() {
     Stack() {
-      VideoPlayer({
-        videoUrl: this.videoUrl,
-        posterUrl: this.posterUrl,
-        autoPlay: false,
-        loop: false,
-        allowPip: this.allowPip,
-        isFullscreen: true,
-        startPosition: this.startSec,
-        videoAspect: this.videoAspect,
-        safeTop: this.statusBarH,
-        safeBottom: this.navBarH,
-        videoWidth: '100%',
-        videoHeight: '100%',
-        videoBorderRadius: 0,
-        onRequestExit: (keepPip: boolean) => {
-          this.handleExit(keepPip);
-        },
-        onRequestRotate: () => {
-          this.toggleOrientation();
+      // 竖屏左右各留 8vp：VideoPlayer 自带控制层内边距是 16，
+      // 叠起来正好让控制层距屏幕边缘 24vp；横屏为了全幅画面不加内缩。
+      Column() {
+        VideoPlayer({
+          videoUrl: this.videoUrl,
+          posterUrl: this.posterUrl,
+          autoPlay: false,
+          loop: false,
+          allowPip: this.allowPip,
+          isFullscreen: true,
+          startPosition: this.startSec,
+          videoAspect: this.videoAspect,
+          safeTop: this.statusBarH,
+          safeBottom: this.navBarH,
+          videoWidth: '100%',
+          videoHeight: '100%',
+          videoBorderRadius: 0,
+          onRequestExit: (keepPip: boolean) => {
+            this.handleExit(keepPip);
+          },
+          onRequestRotate: () => {
+            this.toggleOrientation();
+          }
+        })
+          .width('100%')
+          .height('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: this.isLandscape ? 0 : 8, right: this.isLandscape ? 0 : 8 })
+      .backgroundColor('#000000')
+
+      // 16:9 舞台落在黑底中部；舞台下方的空白只放一行来源说明，
+      // 不抢 VideoPlayer 自带的进度/控制层。
+      if (this.hasCaptionRoom()) {
+        Column() {
+          if (this.videoTitle.length > 0) {
+            Text(this.videoTitle)
+              .fontFamily(this.appFontFamily)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('rgba(255,255,255,0.88)')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          Text(this.captionText())
+            .fontFamily(this.appFontFamily)
+            .fontSize(9.5)
+            .fontColor('rgba(255,255,255,0.5)')
+            .width('100%')
+            .margin({ top: this.videoTitle.length > 0 ? 4 : 0 })
+          if (this.captionSource().length > 0) {
+            Text(this.captionSource())
+              .fontFamily(this.appFontFamily)
+              .fontSize(9.5)
+              .fontColor('rgba(255,255,255,0.42)')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .margin({ top: 3 })
+          }
         }
-      })
+        .width('100%')
+        .padding({ left: 24, right: 24 })
+        .alignItems(HorizontalAlign.Start)
+        .position({ top: this.captionTop() })
+        .hitTestBehavior(HitTestMode.None)
+      }
     }
     .width('100%').height('100%')
     .backgroundColor('#000000')

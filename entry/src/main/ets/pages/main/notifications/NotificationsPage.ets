@@ -1,4 +1,7 @@
-﻿import router from '@ohos.router';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../../core/theme/HdsTheme';
+import { LumenType, lumenType } from '../../../core/theme/LumenType';
+import router from '@ohos.router';
 import common from '@ohos.app.ability.common';
 import window from '@ohos.window';
 import display from '@ohos.display';
@@ -15,9 +18,12 @@ import GearCycle from '../../../components/GearCycle';
 import PullToRefresh from '../../../components/PullToRefresh';
 import RefreshAnimation from '../../../components/RefreshAnimation';
 import BackToTopButton from '../../../components/BackToTopButton';
+import { lumenPalette, LumenPalette } from '../../../components/lumen/LumenPalette';
+import { LumenStateBoard } from '../../../components/lumen/LumenStateBoard';
+import { lumenEnterEffect, lumenStaggerDelay } from '../../../components/lumen/LumenMotion';
 import { Dict } from '../../../core/types/Dict';
 import ITiebaApi, { ApiCallback } from '../../../core/api/ITiebaApi';
-import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithWhite, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, withAlpha, glassTopBarSurface, glassTopBarEffect, glassBlurLevel } from '../../../core/utils/DataHelper';
+import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithWhite, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, withAlpha, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBlurLevel } from '../../../core/utils/DataHelper';
 
 const TAB_NAMES: string[] = ['回复', '@ 我', '赞'];
 
@@ -30,8 +36,11 @@ export default struct NotificationsPage {
   @StorageLink('isDarkTheme') @Watch('onColorChanged') isDark: boolean = false;
   @StorageLink('headerAlpha') headerAlpha: number = 25;
   @StorageLink('appFontFamily') appFontFamily: string = '';
-  @State bgColor: string = pageBg(AppStorage.Get<boolean>('isDarkTheme') ?? false);
+  @StorageLink('cardStyle') cardStyle: number = 0;
+  @StorageProp('hideOnScroll') hideOnScroll: boolean = true;
+  @State bgColor: string = '#F3F5F8';
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @State selectedTab: number = 0;
   @State tabProgress: number = 0;
   @State replies: Dict[] = [];
@@ -63,6 +72,13 @@ export default struct NotificationsPage {
   private loadLock: boolean = false;
   private scrollers: Scroller[] = [new Scroller(), new Scroller(), new Scroller()];
   @State scrollTop: number = 0;
+  /** 三个 tab 行（回复 / @我 / 赞 + 查看未读）是否显示：上滑累计 40vp 收起，下拉累计 8vp 或回顶展开 */
+  @State tabsVisible: boolean = true;
+  private lastScrollYByTab: number[] = [0, 0, 0];
+  /** tab 行方向判断用的同方向累计位移（vp），每个 tab 各一份 */
+  private _tabScrollAcc: number[] = [0, 0, 0];
+  /** tab 行上次切换时间戳：切换后短暂忽略回弹 delta，避免来回抖 */
+  private _tabToggleTs: number = 0;
   @Prop @Watch('onActiveChanged') active: boolean = true;
 
   onActiveChanged(): void {
@@ -70,7 +86,7 @@ export default struct NotificationsPage {
   }
 
   onColorChanged(): void {
-    this.bgColor = pageBg(this.isDark);
+    this.bgColor = this.isDark ? '#070809' : '#F3F5F8';
   }
 
   private initTopInset(): void {
@@ -78,9 +94,12 @@ export default struct NotificationsPage {
       const ctx = getContext(this) as common.UIAbilityContext;
       window.getLastWindow(ctx).then((win: window.Window) => {
         const avoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+        const density = display.getDefaultDisplaySync().densityPixels;
         if (avoidArea.topRect.height > 0) {
-          const density = display.getDefaultDisplaySync().densityPixels;
           this.topInset = Math.max(20, Math.round(avoidArea.topRect.height / density));
+        }
+        if (avoidArea.bottomRect.height > 0) {
+          this.bottomInset = Math.round(avoidArea.bottomRect.height / density);
         }
       }).catch(() => { });
     } catch (e) {
@@ -303,11 +322,56 @@ export default struct NotificationsPage {
     this.tabIndicatorOffset = 16 + tabWidth * clamped + tabWidth / 2 - this.indicatorWidth / 2;
   }
 
+  /**
+   * 三个 tab 行（回复 / @我 / 赞 + 查看未读）随滚动显隐：
+   * 上滑（offset 增大）累计 > 40vp 收起；下拉（offset 减小）累计 < -8vp 或回顶（y <= 4）展开。
+   * 收起后行高归 0 + clip，内容随之上移，不在顶部留空；关闭「上滑隐藏顶栏」时保持展开。
+   */
+  private onTabRowScroll(y: number, delta: number, idx: number): void {
+    if (!this.hideOnScroll) {
+      this._tabScrollAcc[idx] = 0;
+      if (!this.tabsVisible) {
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+      }
+      return;
+    }
+    // 回顶：不看方向立即展开，避免顶部留一条空白
+    if (y <= 4) {
+      this._tabScrollAcc[idx] = 0;
+      if (!this.tabsVisible) {
+        this._tabToggleTs = Date.now();
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+      }
+      return;
+    }
+    // 程序化跳转 / 刚切换过：行高变化会让 offset 回弹成假方向，先跳过
+    if (Math.abs(delta) > 200 || Date.now() - this._tabToggleTs < 240) {
+      this._tabScrollAcc[idx] = 0;
+      return;
+    }
+    let acc = this._tabScrollAcc[idx];
+    // 方向反转先把累计位移清零，避免来回滑时正负抵消迟迟不触发
+    if ((delta > 0 && acc < 0) || (delta < 0 && acc > 0)) acc = 0;
+    acc += delta;
+    if (acc > 40 && this.tabsVisible) {
+      acc = 0;
+      this._tabToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = false; });
+    } else if (acc < -8 && !this.tabsVisible) {
+      acc = 0;
+      this._tabToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+    }
+    this._tabScrollAcc[idx] = acc;
+  }
+
   switchTab(index: number): void {
     if (this.selectedTab === index) return;
     animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => {
       this.selectedTab = index;
       this.tabProgress = index;
+      this.tabsVisible = true;
+      this._tabScrollAcc[index] = 0;
       this.updateIndicatorOffset();
     });
     const needLoad = (index === 0 && this.replies.length === 0) ||
@@ -319,6 +383,9 @@ export default struct NotificationsPage {
   onSwiperChange(index: number): void {
     if (this.selectedTab === index) return;
     this.selectedTab = index;
+    this.tabsVisible = true;
+    this._tabScrollAcc[index] = 0;
+    this.lastScrollYByTab[index] = this.scrollers[index].currentOffset().yOffset;
     const needLoad = (index === 0 && this.replies.length === 0) ||
       (index === 1 && this.mentions.length === 0) ||
       (index === 2 && this.agrees.length === 0);
@@ -714,168 +781,221 @@ export default struct NotificationsPage {
   }
 
   @Builder
+  NotificationsHeader() {
+    Column() {
+      Row({ space: 26 }) {
+        ForEach(this.tabNames, (name: string, index: number) => {
+          Column() {
+            Text(name)
+              .fontFamily(this.appFontFamily)
+              .fontSize(this.ty().h2)
+              .fontWeight(this.selectedTab === index ? FontWeight.Bold : FontWeight.Medium)
+              .fontColor(this.selectedTab === index ? this.pal().accentInk : this.pal().ink2)
+              .padding({ bottom: 8 })
+            Column()
+              .width(this.selectedTab === index ? 20 : 0)
+              .height(2.5)
+              .borderRadius(2)
+              .backgroundColor(this.pal().accent)
+          }
+          .justifyContent(FlexAlign.End)
+          .height(42)
+          .onClick(() => { this.switchTab(index); })
+        })
+        Blank()
+        if (this.getUnreadTotal() > 0) {
+          Row() {
+            Image($r('app.media.ic_check'))
+              .width(13).height(13)
+              .fillColor(this.pal().ink3)
+              .margin({ right: 4 })
+            Text('查看未读')
+              .fontFamily(this.appFontFamily)
+              .fontSize(this.ty().caption)
+              .fontColor(this.pal().ink3)
+          }
+          .padding({ left: 6, top: 4, bottom: 4 })
+          .onClick(() => {
+            const idx = this.getFirstUnreadTab();
+            if (idx >= 0) this.switchTab(idx);
+          })
+        }
+      }
+      .width('100%').height(this.tabsVisible ? 44 : 0)
+      .clip(true)
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: this.topInset + 6 })
+    .position({ x: 0, y: 0 })
+    .zIndex(2)
+    // 收起后整行透明 + 不参与点击，浮层下移交给正文，避免挡住内容
+    .opacity(this.tabsVisible ? 1 : 0)
+    .hitTestBehavior(this.tabsVisible ? HitTestMode.Default : HitTestMode.None)
+  }
+
+  @Builder
   notifListContent(tab: number) {
     List({ scroller: this.scrollers[tab] }) {
-      ListItem() { Column() { Blank().height(38 + this.topInset) } }
-      if (tab === 0) {
-        if (this.replies.length === 0) {
-          ListItem() { Text('暂无回复').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 }) }
-        } else {
-          ForEach(this.replies, (item: Dict, idx: number) => {
-            ListItem() { this.NotificationItem(item) }
-          }, (item: Dict): string => this.getItemId(item))
-          if (this.loadingMore) {
-            ListItem() {
-              Column() {
-                Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
-            }
-          } else if (this.hasMoreReply) {
-            ListItem() {
-              Column() {
-                Text('加载更多').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor('#4477E0').width('100%').textAlign(TextAlign.Center).padding(16).onClick(() => { void this.loadNextPage(); })
-              }
-            }
-          } else {
-            ListItem() {
-              Column() {
-                Text('没有更多了').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
-            }
-          }
-        }
-      } else if (tab === 1) {
-        if (this.mentions.length === 0) {
-          ListItem() { Text('暂无@消息').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 }) }
-        } else {
-          ForEach(this.mentions, (item: Dict, idx: number) => {
-            ListItem() { this.NotificationItem(item) }
-          }, (item: Dict): string => this.getItemId(item))
-          if (this.loadingMore) {
-            ListItem() {
-              Column() {
-                Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
-            }
-          } else if (this.hasMoreMention) {
-            ListItem() {
-              Column() {
-                Text('加载更多').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor('#4477E0').width('100%').textAlign(TextAlign.Center).padding(16).onClick(() => { void this.loadNextPage(); })
-              }
-            }
-          } else {
-            ListItem() {
-              Column() {
-                Text('没有更多了').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
-            }
-          }
+      ListItem() {
+        Column() { Blank().height(this.topInset + 100) }
+      }
+
+      if (this.getItems(tab).length === 0) {
+        ListItem() {
+          this.NotificationEmpty(tab)
         }
       } else {
-        if (this.agrees.length === 0) {
-          ListItem() { Text('暂无赞').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 }) }
+        ForEach(this.getItems(tab), (item: Dict, idx: number) => {
+          ListItem() {
+            Column() {
+              this.NotificationItem(item, idx, tab)
+              if (this.cardStyle === 1 && idx < this.getItems(tab).length - 1) {
+                Divider().height(0.5).color(this.isDark ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.18)').margin({ left: 14, right: 14 })
+              }
+            }
+            .width('100%')
+          }
+          .padding(this.cardStyle === 1 ? { left: 0, right: 0, bottom: 0 } : { left: 16, right: 16, bottom: 8 })
+          .transition(lumenEnterEffect(lumenStaggerDelay(idx)))
+        }, (item: Dict): string => this.getItemId(item))
+
+        if (this.isLoadingMore(tab)) {
+          ListItem() {
+            Row() {
+              Text('加载中...')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                .fontColor(this.pal().ink3)
+            }
+            .width('100%').height(56).justifyContent(FlexAlign.Center)
+          }
+        } else if (this.hasMoreFor(tab)) {
+          ListItem() {
+            Row() {
+              Text('加载更多')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+                .fontColor(this.pal().accentInk)
+                .onClick(() => { void this.loadNextPage(); })
+            }
+            .width('100%').height(56).justifyContent(FlexAlign.Center)
+          }
         } else {
-          ForEach(this.agrees, (item: Dict, idx: number) => {
-            ListItem() { this.NotificationItem(item) }
-          }, (item: Dict): string => this.getItemId(item))
-          if (this.agreeLoadingMore) {
-            ListItem() {
-              Column() {
-                Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
+          ListItem() {
+            Row() {
+              Text('没有更多了')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.pal().ink3)
             }
-          } else if (this.hasMoreAgree) {
-            ListItem() {
-              Column() {
-                Text('加载更多').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor('#4477E0').width('100%').textAlign(TextAlign.Center).padding(16).onClick(() => { void this.loadNextPage(); })
-              }
-            }
-          } else {
-            ListItem() {
-              Column() {
-                Text('没有更多了').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).padding(16)
-              }
-            }
+            .width('100%').height(56).justifyContent(FlexAlign.Center)
           }
         }
       }
-      ListItem() { Column() { Blank().height(66) } }
+
+      ListItem() {
+        // 底部留白 96 + 安全区，确保最后一条不被悬浮底栏 / 手势条盖住
+        Column() { Blank().height(96 + this.bottomInset) }
+      }
     }
     .width('100%')
     .height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .backgroundColor(this.bgColor)
+    .backgroundColor(this.pal().bg)
     .edgeEffect(EdgeEffect.None)
     .onReachEnd(() => { void this.loadNextPage(); })
     .onScroll(() => {
-      this.scrollTop = this.scrollers[tab].currentOffset().yOffset;
+      const y = this.scrollers[tab].currentOffset().yOffset;
+      const delta = y - this.lastScrollYByTab[tab];
+      this.lastScrollYByTab[tab] = y;
+      this.scrollTop = y;
+      // tab 行随滚动显隐：上滑收起、下拉 / 回顶展开（与首页问候区、帖子页胶囊同一套规则）
+      this.onTabRowScroll(y, delta, tab);
     })
   }
 
+  @Builder
+  NotificationEmpty(tab: number) {
+    // 空态：沿用原图标与文案，字号统一走 ty() 令牌，整体垂直居中
+    Column() {
+      Column() {
+        Image(tab === 0 ? $r('app.media.ic_reply') : (tab === 1 ? $r('app.media.ic_person') : $r('app.media.ic_star_outline')))
+          .width(30).height(30)
+          .fillColor(this.pal().accent)
+      }
+      .width(72).height(72)
+      .borderRadius(24)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.pal().glass)
+      .backdropBlur(20)
+      .border({ width: 1, color: this.pal().glassLine })
+
+      Text(tab === 0 ? '还没有人回复你' : (tab === 1 ? '还没有人 @ 你' : '还没有人赞过你'))
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().h2)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.pal().ink)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 16 })
+
+      Text(tab === 0 ? '发一条新帖，或去热门里聊聊，回复会出现在这里。'
+        : (tab === 1 ? '被 @ 的时候，这里会留下提醒。' : '收到赞之后，这里会按时间排好。'))
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().small)
+        .fontColor(this.pal().ink3)
+        .lineHeight(this.ty().lhSmall)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+        .padding({ left: 20, right: 20 })
+
+      Text('去发现看看')
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().title)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.isDark ? '#06231F' : '#FFFFFF')
+        .height(42)
+        .padding({ left: 24, right: 24 })
+        .borderRadius(21)
+        .backgroundColor(this.pal().accent)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 20 })
+        .onClick(() => { NavigationHelper.navigate('pages/ExplorePageWrapper', { initialTab: 1 }); })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 300 })
+    .padding({ top: 40, bottom: 40, left: 24, right: 24 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
   build() {
+    HdsNavDestination() {
     Stack() {
       Column()
         .width('100%').height('100%')
 .backgroundColor(this.bgColor)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      this.NotificationsHeader()
+
       Column() {
-        Stack() {
-          Row() {
-            ForEach(this.tabNames, (name: string, index: number) => {
-            Column() {
-              Row() {
-              Text(name).fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
-                  .fontColor(this.selectedTab === index ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-                  .fontWeight(this.selectedTab === index ? FontWeight.Bold : FontWeight.Regular)
-                  .onAreaChange((_old: Area, newArea: Area): void => {
-                    const w = newArea.width as number;
-                    if (w > 0 && Math.abs(w - (this.tabTextWidths[index] || 0)) > 0.5) {
-                      this.tabTextWidths[index] = w;
-                    }
-                  })
-                if (this.getUnreadCount(index) > 0) {
-                  Text(this.getUnreadCount(index) > 99 ? '99+' : String(this.getUnreadCount(index)))
-                    .fontFamily(this.appFontFamily).fontSize(10).fontColor('#FFFFFF').backgroundColor('#FF4444').borderRadius(8)
-                    .padding({ left: 5, right: 5, top: 2, bottom: 2 }).margin({ left: 4 })
-                }
-              }.padding({ bottom: 8 })
-            }
-            .layoutWeight(1).padding({ top: 12 })
-            .onClick(() => { this.switchTab(index); })
-          })
-        }
-        .width('100%').padding({ left: 16, right: 16 })
-
-
-        Column()
-          .width(this.indicatorWidth).height(3).backgroundColor(this.primaryColor).borderRadius(2)
-          .position({ left: this.tabIndicatorOffset, bottom: 0 })
-      }
-      .width('100%')
-      .backgroundColor(glassTopBarSurface(this.bgColor, this.isDark, this.headerAlpha))
-      .backdropBlur(this.headerAlpha > 0 ? 35 : 0)
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#1E1E1E') })
-      .padding({ top: this.topInset })
-      .position({ x: 0, y: 0 })
-      .zIndex(2)
-      .onAreaChange((_old: Area, newArea: Area) => {
-        const w = newArea.width as number;
-        if (w > 0 && Math.abs(w - this.tabBarWidth) > 0.5) {
-          this.tabBarWidth = w - 32;
-          this.updateIndicatorOffset();
-        }
-      })
-
-      if (this.loading) {
+        if (this.loading) {
         LoadingState({ message: '加载中...' })
       } else if (!AccountManager.getInstance().isLoggedIn()) {
         Column() {
-          Text('请先登录').fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 })
-          Button('去登录').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor('#FFFFFF').backgroundColor(this.primaryColor).borderRadius(22).height(40).width(120).margin({ top: 16 })
-            .onClick(() => { NavigationHelper.navigate('pages/login/LoginPage'); })
+          LumenStateBoard({
+            isDark: this.isDark,
+            fontScale: this.fontScale,
+            fontFamily: this.appFontFamily,
+            iconRes: $r('app.media.ic_notifications'),
+            title: '登录后，消息才不会漏',
+            desc: '回复、@我 和赞会按时间收在这里；未读会点亮小圆点。',
+            actionText: '手机号登录',
+            secondaryText: '先逛逛发现',
+            onAction: (): void => { NavigationHelper.navigate('pages/login/LoginPage'); },
+            onSecondaryAction: (): void => { NavigationHelper.navigate('pages/ExplorePageWrapper', { initialTab: 1 }); }
+          })
         }
-        .width('100%').layoutWeight(1)
+        .width('100%').height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.error.length > 0) {
         ErrorState({ message: this.error, onRetryAction: (): void => { void this.loadCurrentTab(); } })
@@ -963,12 +1083,12 @@ export default struct NotificationsPage {
           });
         })
       }
-    }
-      .width('100%').height('100%').justifyContent(FlexAlign.Start).backgroundColor(this.bgColor).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+      }
+      .width('100%').height('100%')
 
       if (((this.selectedTab !== 2 && this.loadingMore) || (this.selectedTab === 2 && this.agreeLoadingMore))) {
         Column() {
-          GearCycle({ gearSize: 32, color: this.primaryColor, refreshing: true })
+          GearCycle({ gearSize: 32, color: this.pal().accent, refreshing: true })
         }
         .width('100%')
         .position({ bottom: 90, left: 0, right: 0 })
@@ -981,99 +1101,176 @@ export default struct NotificationsPage {
     }
     .width('100%').height('100%').backgroundColor(this.bgColor)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    
+    }
+    .titleBar({
+      content: { title: { mainTitle: '' } },
+      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      avoidLayoutSafeArea: true
+    })
+    .hideBackButton(true)
   }
 
   @Builder
-  NotificationItem(item: Dict) {
+  NotificationItem(item: Dict, idx: number, tab: number) {
+    // 三段式卡片：头像/昵称/时间 → 正文 → 原帖标题或吧名
     Column() {
+      // 顶部一行：头像 24 + 昵称 + 右侧时间
       Row() {
-      Avatar({
+        Avatar({
           portrait: buildPortraitUrl(getStr(this.getReplyer(item), 'portrait', 'portrait_url', 'icon', 'avatar')),
-          avatarSize: 40,
+          avatarSize: 24,
           defaultName: getStr(this.getReplyer(item), 'name', 'name_show', 'user_name', 'nickname')
         })
-        Column() {
+
+        Row({ space: 6 }) {
           Text(getStr(this.getReplyer(item), 'name', 'name_show', 'user_name', 'nickname'))
-            .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontColor(textPrimary(this.isDark)).fontWeight(FontWeight.Medium)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.formatTime(this.getTime(item)))
-            .fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale)).fontColor(textTertiary(this.isDark)).margin({ top: 2 })
+            .fontFamily(this.appFontFamily)
+            .fontSize(this.ty().small)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.pal().ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
 
-          Text(this.getContent(item))
-            .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontColor(textPrimary(this.isDark)).maxLines(5)
-            .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 8 })
-            .lineHeight(Math.round(22 * this.fontScale))
-
-          if (this.getThreadTitle(item) || this.getQuoteContent(item)) {
-            Column() {
-              if (this.getThreadTitle(item)) {
-                Text(this.getThreadTitle(item))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textAccent(this.primaryColor, this.isDark)).fontWeight(FontWeight.Medium).maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-              }
-              if (this.getQuoteContent(item)) {
-                Text(this.getQuoteContent(item))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textSecondary(this.isDark)).maxLines(4)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').lineHeight(Math.round(20 * this.fontScale))
-                  .margin({ top: this.getThreadTitle(item) ? 4 : 0 })
-              }
-            }
-            .width('100%').padding(10)
-            .backgroundColor(blendWithBg(this.primaryColor, 0.12, this.isDark, '#1E1E1E'))
-            .borderRadius(8).margin({ top: 8 })
+          if (this.isUnread(item, idx, tab)) {
+            Circle().width(6).height(6).fill(this.pal().accent)
           }
         }
-        .layoutWeight(1).margin({ left: 12 }).alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .margin({ left: 8 })
+        .alignItems(VerticalAlign.Center)
+
+        Text(this.formatTime(this.getTime(item)))
+          .fontFamily(this.appFontFamily)
+          .fontSize(this.ty().caption)
+          .fontColor(this.pal().ink3)
+          .margin({ left: 8 })
       }
-      .width('100%').alignItems(VerticalAlign.Top)
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 中段：引用 / 回复正文，最多 3 行
+      Text(this.getContent(item))
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().body)
+        .fontColor(this.pal().ink2)
+        .lineHeight(this.ty().lhBody)
+        .maxLines(3)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 8 })
+        .width('100%')
+
+      // 底段：原帖标题（没有标题时退回吧名），前面用 · 作分隔点
+      if (this.buildContextLabel(item).length > 0) {
+        Text(this.buildContextLabel(item))
+          .fontFamily(this.appFontFamily)
+          .fontSize(this.ty().caption)
+          .fontColor(this.pal().ink3)
+          .lineHeight(this.ty().lhCaption)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 6 })
+          .width('100%')
+      }
     }
-    .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-    .onClick(() => {
-      let threadId = getStr(item, 'thread_id', 'threadId', 'tid', 'thread_id');
-      let postId = getStr(item, 'post_id', 'postId', 'pid', 'floor_id', 'floorId');
-      if (!threadId || threadId === '0') {
-        const source = item.source as Dict;
-        if (source) threadId = getStr(source, 'thread_id', 'threadId', 'tid');
-      }
-      if (!threadId || threadId === '0') {
-        const thread = item.thread as Dict;
-        if (thread) threadId = getStr(thread, 'id', 'thread_id', 'threadId', 'tid');
-      }
-      if (!threadId || threadId === '0') {
-        const ti = item.thread_info as Dict;
-        if (ti) threadId = getStr(ti, 'id', 'thread_id', 'threadId', 'tid');
-      }
-      if ((!threadId || threadId === '0') && item.agree_info) {
-        const ai = item.agree_info as Dict;
-        threadId = getStr(ai, 'thread_id', 'threadId', 'tid');
-      }
-      if ((!threadId || threadId === '0') && item.agree_info_ext) {
-        const ai = item.agree_info_ext as Dict;
-        threadId = getStr(ai, 'thread_id', 'threadId', 'tid');
-      }
-      if (threadId && threadId !== '0') {
-        // 仅当确实带 quote/re_floor 字段时才视为楼中楼回复；
-        // 原判断用 post_id !== quote_pid，在无 quote_pid 时恒为 true，会把普通主题通知误判
-        const hasQuoteField = !!(item.quote || item.quote_pid || item.quotePid || item.re_floor ||
-          item.quote_thread_id || item.quotePostId);
-        const isFloorReply = hasQuoteField;
-        if (isFloorReply) {
-          NavigationHelper.navigate('pages/subposts/SubPostsPage', {
-            threadId: threadId,
-            postId: postId,
-            subPostId: getStr(item, 'sub_post_id', 'subPostId', 'spid') || postId,
-            forumName: this.getForumName(item)
-          });
-        } else {
-          NavigationHelper.navigate('pages/thread/ThreadPage', {
-            threadId: threadId,
-            postId: postId,
-            forumName: this.getForumName(item)
-          });
-        }
-      }
-    })
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(14)
+    .borderRadius(this.cardStyle === 1 ? 0 : 16)
+    .backgroundColor(this.cardStyle === 1 ? Color.Transparent : this.pal().surface)
+    .onClick(() => { this.openNotification(item); })
+  }
+
+  private pal(): LumenPalette {
+    return lumenPalette(this.isDark);
+  }
+
+  private ty(): LumenType {
+    return lumenType(this.fontScale);
+  }
+
+  private getItems(tab: number): Dict[] {
+    if (tab === 0) return this.replies;
+    if (tab === 1) return this.mentions;
+    return this.agrees;
+  }
+
+  private hasMoreFor(tab: number): boolean {
+    if (tab === 0) return this.hasMoreReply;
+    if (tab === 1) return this.hasMoreMention;
+    return this.hasMoreAgree;
+  }
+
+  private isLoadingMore(tab: number): boolean {
+    if (tab === 2) return this.agreeLoadingMore;
+    return this.loadingMore;
+  }
+
+  private getUnreadTotal(): number {
+    return this.getUnreadCount(0) + this.getUnreadCount(1) + this.getUnreadCount(2);
+  }
+
+  private getFirstUnreadTab(): number {
+    for (let i = 0; i < this.tabNames.length; i++) {
+      if (this.getUnreadCount(i) > 0) return i;
+    }
+    return -1;
+  }
+
+  private isUnread(item: Dict, idx: number, tab: number): boolean {
+    const raw = item['is_read'] !== undefined ? item['is_read'] : item['isRead'];
+    if (raw !== undefined && raw !== null) return Number(raw) === 0;
+    return idx < this.getUnreadCount(tab);
+  }
+
+  private buildContextLabel(item: Dict): string {
+    // 底段优先原帖标题，没有标题时退回吧名；统一用 · 做分隔点
+    const title = this.getThreadTitle(item);
+    const forum = this.getForumName(item);
+    const label = title.length > 0 ? title : forum;
+    return label.length > 0 ? '· ' + label : '';
+  }
+
+  private openNotification(item: Dict): void {
+    let threadId = getStr(item, 'thread_id', 'threadId', 'tid');
+    let postId = getStr(item, 'post_id', 'postId', 'pid', 'floor_id', 'floorId');
+    if (!threadId || threadId === '0') {
+      const source = item.source as Dict;
+      if (source) threadId = getStr(source, 'thread_id', 'threadId', 'tid');
+    }
+    if (!threadId || threadId === '0') {
+      const thread = item.thread as Dict;
+      if (thread) threadId = getStr(thread, 'id', 'thread_id', 'threadId', 'tid');
+    }
+    if (!threadId || threadId === '0') {
+      const ti = item.thread_info as Dict;
+      if (ti) threadId = getStr(ti, 'id', 'thread_id', 'threadId', 'tid');
+    }
+    if ((!threadId || threadId === '0') && item.agree_info) {
+      const ai = item.agree_info as Dict;
+      threadId = getStr(ai, 'thread_id', 'threadId', 'tid');
+    }
+    if ((!threadId || threadId === '0') && item.agree_info_ext) {
+      const ai = item.agree_info_ext as Dict;
+      threadId = getStr(ai, 'thread_id', 'threadId', 'tid');
+    }
+    if (!threadId || threadId === '0') return;
+    const hasQuoteField = !!(item.quote || item.quote_pid || item.quotePid || item.re_floor ||
+      item.quote_thread_id || item.quotePostId);
+    if (hasQuoteField) {
+      NavigationHelper.navigate('pages/subposts/SubPostsPage', {
+        threadId: threadId,
+        postId: postId,
+        subPostId: getStr(item, 'sub_post_id', 'subPostId', 'spid') || postId,
+        forumName: this.getForumName(item)
+      });
+    } else {
+      NavigationHelper.navigate('pages/thread/ThreadPage', {
+        threadId: threadId,
+        postId: postId,
+        forumName: this.getForumName(item)
+      });
+    }
   }
 
   private formatTime(timeStr: string): string {

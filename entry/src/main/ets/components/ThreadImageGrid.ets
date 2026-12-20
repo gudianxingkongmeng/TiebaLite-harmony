@@ -5,6 +5,7 @@ import { getStr, getNum } from '../core/utils/DataHelper';
 import VideoPlayer from './VideoPlayer';
 import PreferencesManager from '../core/storage/PreferencesManager';
 import NetworkUtil from '../core/utils/NetworkUtil';
+import { lumenEnterEffect } from './lumen/LumenMotion';
 
 @Component
 export default struct ThreadImageGrid {
@@ -105,6 +106,7 @@ export default struct ThreadImageGrid {
         }
       }
       .width('100%').height(190).clip(true).margin({ top: 8 })
+      .transition(lumenEnterEffect())
       .onClick(() => { if (!this.isVideoIndex(0)) this.notifyOpen(0); })
     } else if (this.urls.length === 2) {
       Row() {
@@ -158,6 +160,7 @@ export default struct ThreadImageGrid {
         .onClick(() => this.notifyOpen(1))
       }
       .width('100%').margin({ top: 8 })
+      .transition(lumenEnterEffect())
     } else {
       Row() {
         Stack() {
@@ -244,6 +247,7 @@ export default struct ThreadImageGrid {
       .width('100%')
       .height(190)
       .margin({ top: 8 })
+      .transition(lumenEnterEffect())
     }
     }
   }

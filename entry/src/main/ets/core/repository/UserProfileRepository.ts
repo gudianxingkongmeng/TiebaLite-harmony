@@ -94,7 +94,11 @@ export default class UserProfileRepository {
 
   async loadProfileProtobufDirect(uid: number): Promise<UserProfileInfo> {
     const bytes = encodeProfileReq({ uid: uid, portrait: '' });
-    const resBytes = await HttpClient.getInstance().postUserLikeProtobuf('/c/u/user/profile', bytes, 303012);
+    const req = HttpClient.getInstance().postUserLikeProtobuf('/c/u/user/profile', bytes, 303012);
+    const timeout = new Promise<Uint8Array>((_resolve, reject) => {
+      setTimeout(() => reject(new Error('profile protobuf timeout')), 2500);
+    });
+    const resBytes = await Promise.race([req, timeout]);
     return decodeProfileRes(resBytes);
   }
 

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>A · 原生纸 — 贴吧 Lite</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#0E1116;--ink2:#565D69;--ink3:#7B8390;--line:#D8DCE3;--blue:#0A59F7;--bg:#EDEFF3}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:54px 56px 70px}
+a{color:inherit;text-decoration:none}
+.top{display:flex;align-items:flex-start;gap:34px;border-bottom:1px solid var(--line);padding-bottom:34px}
+.code{font-size:132px;line-height:.82;font-weight:700;letter-spacing:-.07em;color:var(--blue);margin-top:6px}
+.headline{flex:1}
+.kicker{font-size:12px;letter-spacing:.18em;color:var(--ink3);margin-bottom:12px}
+h1{font-size:66px;line-height:1.04;letter-spacing:-.035em;margin:0 0 14px;font-weight:700}
+.thesis{font-size:16px;line-height:1.7;color:var(--ink2);max-width:600px;margin:0}
+.meta{display:flex;gap:24px;margin-top:18px;font-size:12px;color:var(--ink3)}
+.meta b{display:block;color:var(--ink);font-weight:600;font-size:12.5px;margin-bottom:3px}
+.specs{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:24px 0 30px}
+.spec{background:var(--bg);padding:16px 18px;min-height:74px}
+.spec dt{font-size:10.5px;letter-spacing:.12em;color:var(--ink3);margin-bottom:6px}
+.spec dd{margin:0;font-size:12.5px;line-height:1.6;color:var(--ink2)}
+.hero{display:grid;grid-template-columns:360px 360px 1fr;gap:26px;align-items:start}
+.phone{width:360px;height:800px;border-radius:26px;overflow:hidden;background:#fff;box-shadow:0 20px 48px rgba(16,24,40,.16);border:1px solid rgba(15,20,28,.08)}
+.phone iframe{width:360px;height:800px;border:0}
+.cap{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin:8px 2px 0}
+.notes{padding:8px 0 0 10px}
+.notes h2{font-size:13px;letter-spacing:.1em;color:var(--ink3);font-weight:500;margin:0 0 16px}
+.notes h3{font-size:15px;margin:0 0 5px}
+.notes p{font-size:12.5px;line-height:1.75;color:var(--ink2);margin:0 0 17px}
+.notes .rule{height:1px;background:var(--line);margin:20px 0}
+.notes .tag{display:inline-flex;font-size:10.5px;color:var(--blue);border:1px solid var(--blue);border-radius:4px;padding:2px 6px;margin-right:5px}
+.sec{margin-top:44px}
+.sechd{display:flex;align-items:baseline;gap:14px;margin-bottom:16px}
+.sechd h2{font-size:22px;margin:0;letter-spacing:-.01em}
+.sechd span{font-size:11.5px;color:var(--ink3)}
+.grid{display:grid;grid-template-columns:repeat(3,300px);gap:24px}
+.frame{width:300px;height:667px;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 12px 30px rgba(16,24,40,.12);border:1px solid rgba(15,20,28,.07)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.darkstrip{display:grid;grid-template-columns:repeat(3,300px);gap:24px;margin-top:16px}
+.links{display:flex;gap:16px;margin-top:36px;border-top:1px solid var(--line);padding-top:22px}
+.linkcard{flex:1;border:1px solid var(--line);padding:16px 18px;background:#F3F5F8}
+.linkcard b{display:block;font-size:13px;margin-bottom:5px}
+.linkcard span{font-size:11.5px;color:var(--ink3);line-height:1.6}
+.foot{margin-top:30px;font-size:10.5px;color:var(--ink3);display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="code">A</div>
+  <div class="headline">
+    <div class="kicker">DIRECTION A · NATIVE PAPER</div>
+    <h1>原生纸</h1>
+    <p class="thesis">把贴吧还给阅读。信息不装进一张张卡片，而靠字号、字重、留白和一条发丝线分层；界面退到内容后面，HDS 的顶栏与底栏成为唯一的“系统材质”。</p>
+    <div class="meta">
+      <div><b>定位</b>系统原生 / 高可读信息流</div>
+      <div><b>适用</b>首页 · 帖子 · 楼中楼 · 设置 · 收藏/历史</div>
+      <div><b>form 来自内容</b>贴吧的核心是“一屏能读几帖”</div>
+    </div>
+  </div>
+</div>
+
+<dl class="specs">
+  <div class="spec"><dt>MATERIAL 材质</dt><dd>内容区纯纸白；只有 HDS 顶栏/底栏使用系统模糊，不额外叠加玻璃。</dd></div>
+  <div class="spec"><dt>COLOR 色彩</dt><dd>纸白 #F7F8FA · 墨 #0E1116 · 系统蓝 #0A59F7；深色回纯黑。</dd></div>
+  <div class="spec"><dt>TYPE 字体</dt><dd>Noto Sans SC（替 HarmonyOS Sans）。标题 16.5/650，正文 13/1.66，元信息 11.5。</dd></div>
+  <div class="spec"><dt>SHAPE 形状</dt><dd>7–12px 圆角只给图片和输入；列表不套卡片，发丝线 0.5px。</dd></div>
+</dl>
+
+<div class="hero">
+  <div>
+    <div class="phone"><iframe src="screen.html?s=home&t=light"></iframe></div>
+    <div class="cap"><span>首页 · 浅色</span><span>home / light</span></div>
+  </div>
+  <div>
+    <div class="phone"><iframe src="screen.html?s=home&t=dark"></iframe></div>
+    <div class="cap"><span>首页 · 深色</span><span>home / dark</span></div>
+  </div>
+  <div class="notes">
+    <h2>WHY THIS / 为什么是它</h2>
+    <h3>信息流像一张报纸的版面，不像一叠卡片</h3>
+    <p>每条帖子只有三层：吧名与时间、标题、摘要；作者和互动数退到最下面一行。没有卡片阴影，就没有“每个帖子都是一个盒子”的噪音。</p>
+    <div class="rule"></div>
+    <h3>楼层号是页码，不是徽章</h3>
+    <p>帖子详情和楼中楼把 1F / 2F / 3-1 放在右缘，用等宽数字对齐；读者扫视时先看到内容，再看到位置。</p>
+    <div class="rule"></div>
+    <h3>和 HDS 的关系</h3>
+    <p>顶栏 56 + 32 模糊区保持系统原样，内容从 88 + safeTop 开始；悬浮胶囊只改图标/文字色，不加选中块。<span class="tag">88+safeTop</span><span class="tag">56vp pill</span></p>
+    <div class="rule"></div>
+    <p style="color:var(--ink3)">借的机制：阅读器类 App 的“无卡片列表 + 元信息退后”（Reeder / Unread 一类）。不借它们的暖纸底色和衬线标题。</p>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sechd"><h2>其余主屏</h2><span>同一套字号与发丝线，换成帖子、输入和设置</span></div>
+  <div class="grid">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=light"></iframe></div><div class="cap"><span>帖子详情</span><span>detail</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=light"></iframe></div><div class="cap"><span>楼中楼</span><span>subposts</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=newthread&t=light"></iframe></div><div class="cap"><span>发帖</span><span>newthread</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=favorites&t=light"></iframe></div><div class="cap"><span>收藏 · 管理态</span><span>library / favorites</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=history&t=light"></iframe></div><div class="cap"><span>历史</span><span>library / history</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=light"></iframe></div><div class="cap"><span>设置</span><span>settings</span></div></div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sechd"><h2>我的 · 内容库入口</h2><span>收藏与历史在个人页的落点</span></div>
+  <div style="display:flex;gap:28px;align-items:flex-start">
+    <div><div class="frame"><iframe src="screen.html?s=me&t=light"></iframe></div><div class="cap"><span>我的</span><span>me</span></div></div>
+    <div style="max-width:620px;padding-top:6px">
+      <h3 style="font-size:15px;margin:0 0 8px">统计下面就是内容库，不用再进设置</h3>
+      <p style="font-size:12.5px;line-height:1.85;color:var(--ink2);margin:0 0 14px">收藏（24）与历史（128）作为两个一级入口，直接复用收藏/历史页的行高、缩略图与空态；「我的帖子 / 我的关注」留在同一组，保持相同的行节奏。</p>
+      <p style="font-size:12.5px;line-height:1.85;color:var(--ink3);margin:0">深色下入口颜色不变，只反转纸面；内容库页的「管理」与「清空」仍在各自主页的右上角。</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sechd"><h2>深色抽样</h2><span>同一组语义色反转，内容层级不变</span></div>
+  <div class="darkstrip">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=dark"></iframe></div><div class="cap"><span>帖子详情</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=dark"></iframe></div><div class="cap"><span>楼中楼</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=dark"></iframe></div><div class="cap"><span>设置</span><span>dark</span></div></div>
+  </div>
+</div>
+
+<div class="links">
+  <a class="linkcard" href="family.html"><b>设置页族 · 10 屏 →</b><span>总览、界面、字体、习惯、隐私、屏蔽、账号、签到、主题、关于；含深色抽样。</span></a>
+  <a class="linkcard" href="states.html"><b>状态语言 · 4 屏 →</b><span>加载骨架、收藏空态、首页错误、通知未登录。</span></a>
+  <a class="linkcard" href="shots/home-light.png"><b>单屏原图 →</b><span>全部 720×1600 截图在 shots/，可直接进 Figma 对照。</span></a>
+</div>
+<div class="foot"><span>A / NATIVE PAPER · TiebaLite 04</span><span>2026-12 · 初稿，待选方向</span></div>
+</body>
+</html>

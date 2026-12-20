@@ -73,6 +73,17 @@ export function getNum(obj: Record<string, Object> | undefined | null, ...names:
   return 0;
 }
 
+/**
+ * 点赞/赞数文案：0 及以下返回空串，1~9999 原样显示（最多 4 位），
+ * ≥10000 才缩写为「1.2w」这种一位小数的 w 形式。
+ * 注意：不做「99+」截断，回复数等其它统计仍走各自的格式化函数。
+ */
+export function formatLikeCount(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 10000) return (Math.round(n / 1000) / 10) + 'w';
+  return String(Math.floor(n));
+}
+
 export function blendWithWhite(hexColor: string, ratio: number): string {
   const r = parseInt(hexColor.substring(1, 3), 16);
   const g = parseInt(hexColor.substring(3, 5), 16);
@@ -162,9 +173,9 @@ const THEME_MATERIAL: Record<number, {
   light: { bg: string; surface: string; surfaceVariant: string; textPrimary: string; textSecondary: string; outlineVariant: string; outline: string };
   dark: { bg: string; surface: string; surfaceVariant: string; textPrimary: string; textSecondary: string; outlineVariant: string; outline: string }
 }> = {
-  0: { // 贴吧蓝 #4477E0
-    light: { bg: '#F9F9FF', surface: '#FFFFFF', surfaceVariant: '#E2E2E9', textPrimary: '#1A1B20', textSecondary: '#44464F', outlineVariant: '#C5C6D0', outline: '#757780' },
-    dark: { bg: '#111318', surface: '#1E1E1E', surfaceVariant: '#33353A', textPrimary: '#E2E2E9', textSecondary: '#C5C6D0', outlineVariant: '#44464F', outline: '#8F9099' }
+  0: { // 浮光 Lumen：青瓷 #0E8C7F
+    light: { bg: '#F3F5F8', surface: '#FFFFFF', surfaceVariant: '#EEF1F5', textPrimary: '#111418', textSecondary: '#5A626E', outlineVariant: '#77808E', outline: '#E3E7EE' },
+    dark: { bg: '#070809', surface: '#121519', surfaceVariant: '#1A1E24', textPrimary: '#F3F5F7', textSecondary: '#A8B0BC', outlineVariant: '#8B94A1', outline: '#232830' }
   },
   1: { // 紫罗兰 #8A2BE2
     light: { bg: '#FFF7FE', surface: '#FFFFFF', surfaceVariant: '#E8E0E8', textPrimary: '#1E1A20', textSecondary: '#4A454E', outlineVariant: '#CCC4CE', outline: '#7B757E' },
@@ -443,14 +454,99 @@ export function liquidGlassEdge(isDark: boolean, emphasis: number = 0, glassAlph
         return { direction: GradientDirection.Bottom, colors: [['#00000000', 0], ['#00000000', 1]] };
       }
       const clear = withAlpha(pageBgColor, 0);
-      const mid = withAlpha(pageBgColor, 0.6);
-      const solid = withAlpha(pageBgColor, 1);
+      const mid = withAlpha(pageBgColor, 0.55);
+      const solid = withAlpha(pageBgColor, 0.92);
       return {
         direction: GradientDirection.Bottom,
-        colors: [[clear, 0], [mid, 0.55], [solid, 1]]
+        colors: [[solid, 0], [mid, 0.45], [clear, 1]]
+      };
+    }
+
+    /**
+     * 顶栏「实体段」渐变：只覆盖标题行。模糊材质必须只作用在这里，
+     * 否则下面的收口段（没有颜色覆盖）会糊成一条脏带。
+     */
+    export function glassTopBarHeadGradient(pageBgColor: string, isDark: boolean, glassAlpha: number): LinearGradientOptions {
+      if (glassAlpha <= 0) {
+        return { direction: GradientDirection.Bottom, colors: [['#00000000', 0], ['#00000000', 1]] };
+      }
+      return {
+        direction: GradientDirection.Bottom,
+        colors: [[withAlpha(pageBgColor, 0.92), 0], [withAlpha(pageBgColor, 0.55), 1]]
+      };
+    }
+
+    /** 顶栏「收口段」渐变：接着实体段继续淡出到完全透明，不加模糊。 */
+    export function glassTopBarTailGradient(pageBgColor: string, isDark: boolean, glassAlpha: number): LinearGradientOptions {
+      if (glassAlpha <= 0) {
+        return { direction: GradientDirection.Bottom, colors: [['#00000000', 0], ['#00000000', 1]] };
+      }
+      return {
+        direction: GradientDirection.Bottom,
+        colors: [[withAlpha(pageBgColor, 0.55), 0], [withAlpha(pageBgColor, 0), 1]]
       };
     }
     
+/**
+ * 帖子摘要里的富文本直接是 HTML 片段（<br>/<img class="BDE_Image" ...>），
+ * 列表里必须剥成纯文本，否则会原样把标签显示出来。
+ */
+export function stripForumHtml(raw: string): string {
+  if (!raw || raw.length === 0) return '';
+  let s = raw;
+  // 图片标签先换成占位，避免整段摘要变成空
+  s = s.replace(/<img[^>]*>/gi, ' ');
+  s = s.replace(/<br\s*\/?>/gi, ' ');
+  s = s.replace(/<\/(p|div|li|h\d)>/gi, ' ');
+  s = s.replace(/<[^>]+>/g, '');
+  s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/g, '\'');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+/**
+ * 我在某个吧的等级：从首页缓存的关注吧里按 id / 吧名查。
+ * 关注吧页、帖子列表胶囊、吧页卡片都用这一个来源，避免各处各写一套。
+ */
+/** 按吧名从关注吧缓存里取吧头像（列表胶囊用）。 */
+ export function followedForumAvatar(forumName: string): string {
+  try {
+    const raw = AppStorage.Get<string>('homeFollowedForumsJson') || '';
+    if (!raw) return '';
+    const list = JSON.parse(raw) as Array<Record<string, Object>>;
+    if (!Array.isArray(list)) return '';
+    for (const f of list) {
+      const name = String(f['forum_name'] ?? f['forumName'] ?? f['name'] ?? '');
+      if (name.length === 0 || name !== forumName) continue;
+      const a = String(f['avatar'] ?? f['forum_avatar'] ?? '');
+      if (a.length > 0) return a;
+    }
+  } catch (_e) {
+  }
+  return '';
+}
+
+export function followedForumLevel(forumId: string, forumName: string): number {
+  try {
+    const raw = AppStorage.Get<string>('homeFollowedForumsJson') || '';
+    if (!raw) return 0;
+    const list = JSON.parse(raw) as Array<Record<string, Object>>;
+    if (!Array.isArray(list)) return 0;
+    for (const f of list) {
+      const id = String(f['forum_id'] ?? f['forumId'] ?? f['id'] ?? '');
+      const name = String(f['forum_name'] ?? f['forumName'] ?? f['name'] ?? '');
+      const hit = (forumId.length > 0 && forumId !== '0' && id === forumId) ||
+        (forumName.length > 0 && name === forumName);
+      if (!hit) continue;
+      const lv = Number(f['level_id'] ?? f['levelId'] ?? f['user_level'] ?? f['level'] ?? 0);
+      return isNaN(lv) ? 0 : lv;
+    }
+  } catch (_e) {
+  }
+  return 0;
+}
+
 export function withAlpha(color: string, alpha: number): string {
   if (color.startsWith('#')) {
     const h = color.substring(1);

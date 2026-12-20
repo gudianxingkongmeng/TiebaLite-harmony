@@ -1,0 +1,130 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>B · 浮光 — 贴吧 Lite</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#111418;--ink2:#5A626E;--ink3:#77808E;--line:#DDE3EB;--accent:#0E8C7F;--bg:#EEF2F6}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:54px 56px 70px;
+  background-image:radial-gradient(40% 24% at 14% 0%,rgba(126,238,215,.5),transparent 72%),radial-gradient(38% 24% at 86% 0%,rgba(154,194,255,.46),transparent 72%)}
+a{color:inherit;text-decoration:none}
+.top{display:flex;align-items:flex-start;gap:34px;border-bottom:1px solid var(--line);padding-bottom:34px}
+.code{font-size:132px;line-height:.82;font-weight:700;letter-spacing:-.07em;color:var(--accent);margin-top:6px}
+.headline{flex:1}
+.kicker{font-size:12px;letter-spacing:.18em;color:var(--ink3);margin-bottom:12px}
+h1{font-size:66px;line-height:1.04;letter-spacing:-.035em;margin:0 0 14px;font-weight:700}
+.thesis{font-size:16px;line-height:1.7;color:var(--ink2);max-width:640px;margin:0}
+.meta{display:flex;gap:24px;margin-top:18px;font-size:12px;color:var(--ink3)}
+.meta b{display:block;color:var(--ink);font-weight:600;font-size:12.5px;margin-bottom:3px}
+.specs{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:24px 0 30px}
+.spec{background:var(--bg);padding:16px 18px;min-height:74px}
+.spec dt{font-size:10.5px;letter-spacing:.12em;color:var(--ink3);margin-bottom:6px}
+.spec dd{margin:0;font-size:12.5px;line-height:1.6;color:var(--ink2)}
+.hero{display:grid;grid-template-columns:360px 360px 1fr;gap:26px;align-items:start}
+.phone{width:360px;height:800px;border-radius:30px;overflow:hidden;background:#fff;box-shadow:0 24px 52px rgba(18,34,50,.18);border:1px solid rgba(255,255,255,.8)}
+.phone iframe{width:360px;height:800px;border:0}
+.cap{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin:8px 2px 0}
+.notes{padding:10px 0 0 8px}
+.notes h2{font-size:12px;letter-spacing:.12em;color:var(--ink3);font-weight:500;margin:0 0 16px}
+.notes h3{font-size:15px;margin:0 0 5px}
+.notes p{font-size:12.5px;line-height:1.75;color:var(--ink2);margin:0 0 16px}
+.notes .rule{height:1px;background:var(--line);margin:18px 0}
+.notes .tag{display:inline-flex;font-size:10px;color:var(--accent);background:rgba(14,140,127,.1);border-radius:10px;padding:3px 8px;margin:3px 4px 0 0}
+.sec{margin-top:42px}
+.sechd{display:flex;align-items:baseline;gap:14px;margin-bottom:16px}
+.sechd h2{font-size:22px;margin:0;letter-spacing:-.01em}
+.sechd span{font-size:11.5px;color:var(--ink3)}
+.grid{display:grid;grid-template-columns:repeat(3,300px);gap:24px}
+.frame{width:300px;height:667px;border-radius:22px;overflow:hidden;background:#fff;box-shadow:0 14px 34px rgba(18,34,50,.14);border:1px solid rgba(255,255,255,.75)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.darkstrip{display:grid;grid-template-columns:repeat(3,300px);gap:24px;margin-top:14px}
+.links{display:flex;gap:16px;margin-top:34px;border-top:1px solid var(--line);padding-top:22px}
+.linkcard{flex:1;border:1px solid var(--line);padding:16px 18px;background:rgba(255,255,255,.48);border-radius:16px}
+.linkcard b{display:block;font-size:13px;margin-bottom:5px}
+.linkcard span{font-size:11.5px;color:var(--ink3);line-height:1.6}
+.foot{margin-top:30px;font-size:10.5px;color:var(--ink3);display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="code">B</div>
+  <div class="headline">
+    <div class="kicker">DIRECTION B · LUMEN</div>
+    <h1>浮光</h1>
+    <p class="thesis">图先说话。吧友拍下的现场、截图、表情包才是贴吧的主角；界面退成一层薄薄的光，帖子以影像为单位，控件悬浮在内容之上。玻璃不是装饰，是让内容穿过界面的方式。</p>
+    <div class="meta">
+      <div><b>定位</b>轻玻璃 / 内容优先</div>
+      <div><b>适用</b>首页 · 帖子 · 楼中楼 · 发帖 · 收藏/历史</div>
+      <div><b>form 来自内容</b>贴吧的现场感：先看图，再读字</div>
+    </div>
+  </div>
+</div>
+<dl class="specs">
+  <div class="spec"><dt>MATERIAL 材质</dt><dd>内容卡片是 0.5px 白描边的柔光面；HDS 顶栏/底栏用系统玻璃，允许极光从下方透上来。</dd></div>
+  <div class="spec"><dt>COLOR 色彩</dt><dd>雾蓝灰底 · 青瓷 #0E8C7F 主色 · 珊瑚 #FF6B5E 只给点赞；深色是墨青黑。</dd></div>
+  <div class="spec"><dt>TYPE 字体</dt><dd>Noto Sans SC。标题 16–21/650，正文 13.5/1.7；数字用紧字距。</dd></div>
+  <div class="spec"><dt>SHAPE 形状</dt><dd>20–24px 大圆角、胶囊搜索与悬浮工具条；图片永远是第一个被看见的矩形。</dd></div>
+</dl>
+<div class="hero">
+  <div><div class="phone"><iframe src="screen.html?s=home&t=light"></iframe></div><div class="cap"><span>首页 · 浅色</span><span>home / light</span></div></div>
+  <div><div class="phone"><iframe src="screen.html?s=home&t=dark"></iframe></div><div class="cap"><span>首页 · 深色</span><span>home / dark</span></div></div>
+  <div class="notes">
+    <h2>WHY THIS / 为什么是它</h2>
+    <h3>今日热帖是一张完整的图，不是一条列表</h3>
+    <p>贴吧最值得看的东西往往是一张现场图。B 把当天最热的一帖做成 200px 的影像卡，标题压在图上；首页只放这一条编辑精选，往下只接已关注吧的新帖，全量热帖留给发现。</p>
+    <div class="rule"></div>
+    <h3>一条搜索，一条精选</h3>
+    <p>首页顶栏只留「写帖」，搜索只在内容区出现；「今日热帖」只放一条编辑精选，换一批也仍是单条。全量热帖留给发现，首页往下只接已关注吧的新帖。</p>
+    <div class="rule"></div>
+    <h3>楼中楼像对话，不像缩进列表</h3>
+    <p>回复用气泡和左侧青色细线连接，谁回谁一眼能看出来；楼层号缩成小胶囊，不再占据一行。</p>
+    <div class="rule"></div>
+    <h3>和 HDS 的关系</h3>
+    <p>顶栏与底栏保留系统玻璃，内容从 88 + safeTop 开始；胶囊底栏与搜索、回复条、发帖工具条形成同一族悬浮件。<span class="tag">HDS glass</span><span class="tag">56vp pill</span></p>
+    <div class="rule"></div>
+    <p style="color:var(--ink3)">借的机制：内容社区的“影像优先 + 悬浮控件”（Apollo / 小红书一类的信息流）。不借它们的红白配色与双列瀑布。</p>
+  </div>
+</div>
+<div class="sec">
+  <div class="sechd"><h2>其余主屏</h2><span>同一套柔光卡片，换成阅读、输入与设置</span></div>
+  <div class="grid">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=light"></iframe></div><div class="cap"><span>帖子详情</span><span>detail</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=light"></iframe></div><div class="cap"><span>楼中楼</span><span>subposts</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=newthread&t=light"></iframe></div><div class="cap"><span>发帖</span><span>newthread</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=favorites&t=light"></iframe></div><div class="cap"><span>收藏 · 管理态</span><span>library / favorites</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=history&t=light"></iframe></div><div class="cap"><span>历史</span><span>library / history</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=light"></iframe></div><div class="cap"><span>设置</span><span>settings</span></div></div>
+  </div>
+</div>
+<div class="sec">
+  <div class="sechd"><h2>我的 · 内容库入口</h2><span>收藏与历史在个人页的落点</span></div>
+  <div style="display:flex;gap:28px;align-items:flex-start">
+    <div><div class="frame"><iframe src="screen.html?s=me&t=light"></iframe></div><div class="cap"><span>我的</span><span>me</span></div></div>
+    <div style="max-width:620px;padding-top:6px">
+      <h3 style="font-size:15px;margin:0 0 8px">两张内容卡，接住每天的回访</h3>
+      <p style="font-size:12.5px;line-height:1.85;color:var(--ink2);margin:0 0 14px">收藏（24）与历史（128）做成两张大数字卡，放在资料卡下面；点进去就是同一套玻璃 segmented、文件夹卡与图片行。</p>
+      <p style="font-size:12.5px;line-height:1.85;color:var(--ink3);margin:0">空态仍是一块 72px 玻璃容器；历史按日期分组，收藏按收藏夹分组，入口不另造语言。</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sechd"><h2>深色抽样</h2><span>极光降为墨青，玻璃仍然透</span></div>
+  <div class="darkstrip">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=dark"></iframe></div><div class="cap"><span>帖子详情</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=dark"></iframe></div><div class="cap"><span>楼中楼</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=dark"></iframe></div><div class="cap"><span>设置</span><span>dark</span></div></div>
+  </div>
+</div>
+<div class="links">
+  <a class="linkcard" href="pages.html"><b>全页面 · 34 屏 →</b><span>主框架、阅读、创作、吧与用户、搜索、设置 10 页、内容库、登录/WebView/全屏、四态；可切浅深。</span></a>
+  <a class="linkcard" href="wide.html"><b>宽屏适配 →</b><span>720 宽手机 / 840 折叠 / 1024 平板 / 1280 2in1 的实际尺寸预览。</span></a>
+  <a class="linkcard" href="family.html"><b>设置页族 · 10 屏 →</b><span>彩色图标 + 光面卡片；总览带签到资料卡，含深色抽样。</span></a>
+  <a class="linkcard" href="states.html"><b>状态语言 · 4 屏 →</b><span>骨架、空态、错误、未登录；都用一块玻璃平面承住。</span></a>
+</div>
+<div class="foot"><span>B / LUMEN · TiebaLite 04</span><span>2026-12 · 已选方向 B · 全页面实施稿</span></div>
+</body>
+</html>
+
+

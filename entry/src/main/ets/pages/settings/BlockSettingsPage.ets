@@ -2,12 +2,22 @@ import { TopInsetHelper } from '../../core/utils/TopInsetHelper';
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
 import { KeyboardAvoidMode } from '@ohos.arkui.UIContext';
-import { pageBg, cardBg, cardRadius, textPrimary, textTertiary, dividerColor, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
 import DatabaseManager from '../../core/storage/DatabaseManager';
 import BlockRepository from '../../core/repository/BlockRepository';
-import { textAccent } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenIcon,
+  LumenNavRow,
+  LumenEmptyRow,
+  LumenNote,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 interface BlockedUser {
   uid: number;
@@ -17,8 +27,9 @@ interface BlockedUser {
 @Entry
 @Component
 struct BlockSettingsPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
+  private scroller: Scroller = new Scroller();
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
   @StorageLink('appFontFamily') appFontFamily: string = '';
@@ -32,17 +43,28 @@ struct BlockSettingsPage {
   private blockRepo: BlockRepository = BlockRepository.getInstance();
 
   async aboutToAppear(): Promise<void> {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (e) {}
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch (e) {
+    }
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
     await this.loadBlockData();
   }
+
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onBackPress(): boolean {
@@ -107,189 +129,311 @@ struct BlockSettingsPage {
     forumRs.close();
   }
 
-  build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark)).onClick(() => router.back())
-          Text('屏蔽管理').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
+  private async addKeyword(): Promise<void> {
+    if (this.addKeywordText.trim()) {
+      await this.blockRepo.addBlockKeyword(this.addKeywordText.trim());
+      this.showAddInput = false;
+      this.addKeywordText = '';
+      await this.loadBlockData();
+    }
+  }
+
+  private confirmRemoveKeyword(keyword: string): void {
+    AlertDialog.show({
+      title: '删除关键词',
+      message: '确定要删除: ' + keyword + '？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
         }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
-.position({ x: 0, y: 0 })
-.zIndex(2)
-
-      Scroll() {
-        Column() {
-
-        Blank().height(46 + this.topInset)
-          Text('屏蔽关键词').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('+ 添加关键词').fontFamily(this.appFontFamily).fontSize(16).fontColor(textAccent(this.primaryColor, this.isDark))
-              Blank()
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-            .onClick(() => {
-              this.showAddInput = !this.showAddInput;
-              this.addKeywordText = '';
-            })
-
-            if (this.showAddInput) {
-              Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-              Row() {
-                TextInput({ placeholder: '输入关键词', text: this.addKeywordText })
-                  .layoutWeight(1).height(36).fontFamily(this.appFontFamily).fontSize(14)
-                  .onChange((v: string) => { this.addKeywordText = v; })
-                Text('添加').fontFamily(this.appFontFamily).fontSize(14).fontColor(textAccent(this.primaryColor, this.isDark)).margin({ left: 8 })
-                  .onClick(async () => {
-                    if (this.addKeywordText.trim()) {
-                      await this.blockRepo.addBlockKeyword(this.addKeywordText.trim());
-                      this.showAddInput = false;
-                      this.addKeywordText = '';
-                      await this.loadBlockData();
-                    }
-                  })
-              }
-              .width('100%').height(48).padding({ left: 16, right: 16 })
-            }
-
-            if (this.keywords.length === 0) {
-              Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-              Text('暂无屏蔽关键词').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark))
-                .width('100%').padding(16).textAlign(TextAlign.Center)
-            }
-
-            ForEach(this.keywords, (kw: string, idx: number) => {
-              Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-              Row() {
-                Text(kw).fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).layoutWeight(1)
-                Text('删除').fontFamily(this.appFontFamily).fontSize(14).fontColor('#FF4444')
-                  .onClick(async () => {
-                    AlertDialog.show({
-                      title: '删除关键词',
-                      message: '确定要删除: ' + kw + '？',
-                      primaryButton: {
-                        value: '取消',
-                        action: () => {}
-                      },
-                      secondaryButton: {
-                        value: '删除',
-                        action: async () => {
-                          await this.blockRepo.removeBlockKeyword(kw);
-                          await this.loadBlockData();
-                        }
-                      },
-                      cancel: () => {}
-                    });
-                  })
-              }
-              .width('100%').height(48).padding({ left: 16, right: 16 })
-            })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('屏蔽用户').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            if (this.blockedUsers.length === 0) {
-              Text('暂无屏蔽用户').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark))
-                .width('100%').padding(16).textAlign(TextAlign.Center)
-            }
-
-            ForEach(this.blockedUsers, (u: BlockedUser, idx: number) => {
-              if (idx > 0) {
-                Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-              }
-              Row() {
-                Column() {
-                  Text(u.name || 'User ' + u.uid).fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-                  Text('UID: ' + u.uid).fontFamily(this.appFontFamily).fontSize(12).fontColor(textTertiary(this.isDark)).margin({ top: 2 })
-                }
-                .layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Text('删除').fontFamily(this.appFontFamily).fontSize(14).fontColor('#FF4444')
-                  .onClick(async () => {
-                    AlertDialog.show({
-                      title: '取消屏蔽',
-                      message: '确定要取消屏蔽 ' + (u.name || u.uid) + '？',
-                      primaryButton: {
-                        value: '取消',
-                        action: () => {}
-                      },
-                      secondaryButton: {
-                        value: '解除屏蔽',
-                        action: async () => {
-                          await this.blockRepo.removeBlockUser(u.uid);
-                          await this.loadBlockData();
-                        }
-                      },
-                      cancel: () => {}
-                    });
-                  })
-              }
-              .width('100%').height(60).padding({ left: 16, right: 16 })
-            })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('屏蔽贴吧').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            if (this.blockedForums.length === 0) {
-              Text('暂无屏蔽贴吧').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark))
-                .width('100%').padding(16).textAlign(TextAlign.Center)
-            }
-
-            ForEach(this.blockedForums, (fname: string, idx: number) => {
-              if (idx > 0) {
-                Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-              }
-              Row() {
-                Text(fname).fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).layoutWeight(1)
-                Text('删除').fontFamily(this.appFontFamily).fontSize(14).fontColor('#FF4444')
-                  .onClick(async () => {
-                    AlertDialog.show({
-                      title: '取消屏蔽',
-                      message: '确定要取消屏蔽 ' + fname + '？',
-                      primaryButton: {
-                        value: '取消',
-                        action: () => {}
-                      },
-                      secondaryButton: {
-                        value: '解除屏蔽',
-                        action: async () => {
-                          await this.blockRepo.removeBlockForum(fname);
-                          await this.loadBlockData();
-                        }
-                      },
-                      cancel: () => {}
-                    });
-                  })
-              }
-              .width('100%').height(48).padding({ left: 16, right: 16 })
-            })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
+      },
+      secondaryButton: {
+        value: '删除',
+        action: async () => {
+          await this.blockRepo.removeBlockKeyword(keyword);
+          await this.loadBlockData();
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(pageBg(this.isDark))
+      },
+      cancel: () => {
       }
+    });
+  }
+
+  private confirmRemoveUser(user: BlockedUser): void {
+    AlertDialog.show({
+      title: '取消屏蔽',
+      message: '确定要取消屏蔽 ' + (user.name || user.uid) + '？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '解除屏蔽',
+        action: async () => {
+          await this.blockRepo.removeBlockUser(user.uid);
+          await this.loadBlockData();
+        }
+      },
+      cancel: () => {
+      }
+    });
+  }
+
+  private confirmRemoveForum(forumName: string): void {
+    AlertDialog.show({
+      title: '取消屏蔽',
+      message: '确定要取消屏蔽 ' + forumName + '？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '解除屏蔽',
+        action: async () => {
+          await this.blockRepo.removeBlockForum(forumName);
+          await this.loadBlockData();
+        }
+      },
+      cancel: () => {
+      }
+    });
+  }
+
+  @Builder
+  private keywordChip(keyword: string) {
+    Row() {
+      Text(keyword)
+        .fontFamily(this.appFontFamily)
+        .fontSize(12)
+        .fontColor(lumenPal(this.isDark).ink)
+      Image($r('app.media.ic_close'))
+        .width(10)
+        .height(10)
+        .fillColor(lumenPal(this.isDark).ink3)
+        .margin({ left: 6 })
+    }
+    .height(28)
+    .padding({ left: 11, right: 10 })
+    .borderRadius(14)
+    .backgroundColor(lumenPal(this.isDark).surface2)
+    .margin({ right: 8, bottom: 8 })
+    .onClick(() => {
+      this.confirmRemoveKeyword(keyword);
+    })
+  }
+
+  @Builder
+  private keywordPanel() {
+    Column() {
+      LumenNavRow({
+        isDark: this.isDark,
+        icon: $r('app.media.ic_add'),
+        tone: 'teal',
+        title: '添加关键词',
+        value: this.showAddInput ? '收起' : '',
+        valueAccent: true,
+        fontFamily: this.appFontFamily,
+        onTap: () => {
+          this.showAddInput = !this.showAddInput;
+          this.addKeywordText = '';
+        }
+      })
+
+      if (this.showAddInput) {
+        LumenDivider({ isDark: this.isDark, inset: 16 })
+        Row() {
+          TextInput({ placeholder: '输入关键词', text: this.addKeywordText })
+            .layoutWeight(1)
+            .height(36)
+            .fontFamily(this.appFontFamily)
+            .fontSize(13.5)
+            .fontColor(lumenPal(this.isDark).ink)
+            .placeholderColor(lumenPal(this.isDark).ink3)
+            .backgroundColor(lumenPal(this.isDark).surface2)
+            .borderRadius(12)
+            .padding({ left: 12, right: 12 })
+            .onChange((value: string) => {
+              this.addKeywordText = value;
+            })
+          Text('添加')
+            .fontFamily(this.appFontFamily)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(lumenPal(this.isDark).accentInk)
+            .margin({ left: 12 })
+            .onClick(() => {
+              void this.addKeyword();
+            })
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 16, right: 16 })
+      }
+
+      if (this.keywords.length === 0) {
+        LumenDivider({ isDark: this.isDark })
+        LumenEmptyRow({ isDark: this.isDark, text: '还没有屏蔽关键词', fontFamily: this.appFontFamily })
+      } else {
+        LumenDivider({ isDark: this.isDark })
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.keywords, (keyword: string) => {
+            this.keywordChip(keyword)
+          }, (keyword: string) => keyword)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 8, top: 10, bottom: 4 })
+      }
+    }
+  }
+
+  @Builder
+  private userRow(user: BlockedUser) {
+    Row() {
+      LumenIcon({ icon: $r('app.media.ic_person'), tone: 'coral', isDark: this.isDark })
+      Column() {
+        Text(user.name || 'User ' + user.uid)
+          .fontFamily(this.appFontFamily)
+          .fontSize(13.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(lumenPal(this.isDark).ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text('UID: ' + user.uid)
+          .fontFamily(this.appFontFamily)
+          .fontSize(10.5)
+          .fontColor(lumenPal(this.isDark).ink3)
+          .margin({ top: 1 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 10 })
+      Text('解除')
+        .fontFamily(this.appFontFamily)
+        .fontSize(11.5)
+        .fontColor(lumenPal(this.isDark).coral)
+        .onClick(() => {
+          this.confirmRemoveUser(user);
+        })
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: 16, right: 16 })
+  }
+
+  @Builder
+  private forumRow(forumName: string) {
+    Row() {
+      LumenIcon({ icon: $r('app.media.ic_forum'), tone: 'coral', isDark: this.isDark })
+      Text(forumName)
+        .fontFamily(this.appFontFamily)
+        .fontSize(13.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(lumenPal(this.isDark).ink)
+        .layoutWeight(1)
+        .margin({ left: 10 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('解除')
+        .fontFamily(this.appFontFamily)
+        .fontSize(11.5)
+        .fontColor(lumenPal(this.isDark).coral)
+        .onClick(() => {
+          this.confirmRemoveForum(forumName);
+        })
+    }
+    .width('100%')
+    .height(44)
+    .padding({ left: 16, right: 16 })
+  }
+
+  build() {
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
+
+              LumenSectionLabel({ isDark: this.isDark, title: '关键词', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                this.keywordPanel()
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '命中的楼层默认折叠，仍可在帖子内展开查看。'
+              })
+
+              LumenSectionLabel({ isDark: this.isDark, title: '屏蔽用户', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                if (this.blockedUsers.length === 0) {
+                  LumenEmptyRow({ isDark: this.isDark, text: '还没有屏蔽用户', fontFamily: this.appFontFamily })
+                } else {
+                  ForEach(this.blockedUsers, (user: BlockedUser, index: number) => {
+                    this.userRow(user)
+                    if (index < this.blockedUsers.length - 1) {
+                      LumenDivider({ isDark: this.isDark })
+                    }
+                  }, (user: BlockedUser) => String(user.uid))
+                }
+              }
+
+              LumenSectionLabel({ isDark: this.isDark, title: '屏蔽贴吧', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                if (this.blockedForums.length === 0) {
+                  LumenEmptyRow({ isDark: this.isDark, text: '还没有屏蔽贴吧', fontFamily: this.appFontFamily })
+                } else {
+                  ForEach(this.blockedForums, (forumName: string, index: number) => {
+                    this.forumRow(forumName)
+                    if (index < this.blockedForums.length - 1) {
+                      LumenDivider({ isDark: this.isDark })
+                    }
+                  }, (forumName: string) => forumName)
+                }
+              }
+
+              Blank().height(76 + this.bottomInset)
+            }
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
+        }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .width('100%').layoutWeight(1)
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
     }
-      .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '屏蔽管理' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
   }
 }
-

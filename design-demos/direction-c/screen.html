@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=360, initial-scale=1, viewport-fit=cover">
+<title>朱墨帖 · 贴吧 Lite</title>
+<style>
+:root{
+  --safe-top:44px; --safe-bottom:24px;
+  --bg:#F4EFE4; --surface:#FBF7EE; --surface-2:#EFE7D8;
+  --ink:#1A1713; --ink-2:#5E564A; --ink-3:#7E7465;
+  --line:#D9CEBC; --line-2:#C9BCA6;
+  --accent:#A8342A; --accent-ink:#963026; --accent-weak:#F0E1DA;
+  --like:#A8342A; --warn:#9A6A1E;
+  --glass:rgba(251,247,238,.84); --glass-line:rgba(90,72,48,.12);
+  --shadow:0 10px 26px rgba(60,44,26,.12);
+  --sans:"Noto Sans SC","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --serif:"Noto Serif SC","Songti SC","SimSun",serif;
+}
+html[data-theme="dark"]{
+  --bg:#141210; --surface:#1C1916; --surface-2:#26211C;
+  --ink:#EFE7D8; --ink-2:#B4A895; --ink-3:#8E8371;
+  --line:#2E2A24; --line-2:#3B352C;
+  --accent:#D96A56; --accent-ink:#E88772; --accent-weak:#33211D;
+  --like:#E88772; --warn:#D7A45E;
+  --glass:rgba(28,25,22,.86); --glass-line:rgba(255,235,210,.10);
+  --shadow:0 12px 30px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{width:360px;height:800px;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+button{font-family:inherit;color:inherit;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+.screen{position:relative;width:360px;height:800px;overflow:hidden;background:var(--bg)}
+.screen::before{content:"";position:absolute;z-index:0;inset:0;pointer-events:none;opacity:.5;
+  background:radial-gradient(120% 60% at 18% 0%,rgba(255,252,243,.9),rgba(255,252,243,0) 60%),
+             radial-gradient(90% 50% at 100% 10%,rgba(222,205,178,.35),rgba(222,205,178,0) 70%)}
+html[data-theme="dark"] .screen::before{opacity:.35;
+  background:radial-gradient(120% 60% at 18% 0%,rgba(60,48,36,.6),transparent 62%),
+             radial-gradient(90% 50% at 100% 10%,rgba(90,40,30,.22),transparent 70%)}
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.status{position:absolute;z-index:60;top:0;left:0;right:0;height:44px;display:flex;align-items:center;
+  justify-content:space-between;padding:6px 22px 0;font-size:13px;font-weight:600;letter-spacing:.3px}
+.status .right{display:flex;align-items:center;gap:5px}
+.status svg{display:block}
+.hdsbar{position:absolute;z-index:50;top:0;left:0;right:0;height:100px;padding-top:44px;
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(140%);
+  backdrop-filter:blur(22px) saturate(140%);border-bottom:.5px solid var(--line)}
+.nav{height:56px;display:flex;align-items:center;gap:7px;padding:0 15px}
+.nav .title{font-family:var(--serif);font-size:18px;font-weight:700;letter-spacing:.06em}
+.nav .left{display:flex;align-items:center;gap:8px;min-width:40px}
+.nav .spacer{flex:1}
+.nav .actions{display:flex;align-items:center;gap:4px;margin-right:-4px}
+.iconbtn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.iconbtn:active{opacity:.5}
+.back{width:36px;height:36px;margin-left:-8px;display:flex;align-items:center;justify-content:center}
+.navtext{font-size:13px;color:var(--ink-2);font-family:var(--serif)}
+.sealbtn{height:28px;padding:0 11px;background:var(--accent);color:#FBF7EE;font-size:12px;font-weight:600;
+  border-radius:3px;display:flex;align-items:center;letter-spacing:.08em;font-family:var(--serif)}
+.seal{width:22px;height:22px;border-radius:2px;background:var(--accent);color:#FBF7EE;font-family:var(--serif);
+  font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.fade{position:absolute;z-index:40;top:100px;left:0;right:0;height:32px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(244,239,228,.9),rgba(244,239,228,0))}
+html[data-theme="dark"] .fade{background:linear-gradient(to bottom,rgba(20,18,16,.9),rgba(20,18,16,0))}
+.page{position:absolute;z-index:1;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  padding-top:132px;padding-bottom:126px}
+.page::-webkit-scrollbar{display:none}
+.page.noTab{padding-bottom:calc(var(--safe-bottom) + 30px)}
+.page.hasReply{padding-bottom:calc(var(--safe-bottom) + 92px)}
+.page.hasManage{padding-bottom:calc(var(--safe-bottom) + 100px)}
+.tabbar{position:absolute;z-index:55;left:16px;right:16px;bottom:calc(20px + var(--safe-bottom));height:56px;border-radius:28px;
+  display:flex;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(150%);
+  backdrop-filter:blur(24px) saturate(150%);border:.5px solid var(--glass-line);box-shadow:0 8px 26px rgba(70,50,30,.12)}
+html[data-theme="dark"] .tabbar{box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--ink-3);font-size:10px;font-family:var(--serif)}
+.tab.on{color:var(--accent-ink);font-weight:700}
+.tab .dot{position:absolute;top:9px;right:25px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.homebar{position:absolute;z-index:59;bottom:9px;left:50%;transform:translateX(-50%);width:120px;height:4px;border-radius:3px;background:var(--ink);opacity:.2}
+.avatar{border-radius:50%;object-fit:cover;background:var(--surface-2);flex:none}
+.sp{flex:1}
+.meta{font-size:11px;color:var(--ink-3);line-height:1.4}
+.composer-fade{position:absolute;z-index:54;left:0;right:0;bottom:0;height:126px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(244,239,228,0) 0%,var(--bg) 66%)}
+html[data-theme="dark"] .composer-fade{background:linear-gradient(to bottom,rgba(20,18,16,0) 0%,#141210 66%)}
+.rule2{height:3px;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+</style>
+<link rel="stylesheet" href="c.css">
+<link rel="stylesheet" href="c2.css">
+</head>
+<body>
+<div class="screen" id="screen"></div>
+<script src="base.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,23 +1,25 @@
 import { TopInsetHelper } from '../../core/utils/TopInsetHelper';
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
+import promptAction from '@ohos.promptAction';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
 import Avatar from '../../components/Avatar';
-import LoadingState from '../../components/LoadingState';
-import ErrorState from '../../components/ErrorState';
 import GearLoading from '../../components/GearLoading';
+import { LumenStatePanel, LumenGlassSegmented, lumenOf, LumenColors } from '../../components/lumen/LumenKit';
 import { Dict } from '../../core/types/Dict';
 import { TiebaApi } from '../../core/api/TiebaApi';
-import { getNum, getStr, buildPortraitUrl, textAccent, pageBg, textPrimary, textSecondary, textTertiary, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
+import UserProfileRepository from '../../core/repository/UserProfileRepository';
+import { getNum, getStr, buildPortraitUrl, pageBg } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
 
 @Entry
 @Component
 struct FollowsPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
   @State topInset: number = 24;
+  @State bottomInset: number = 8;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
-  reduceEffects: boolean = false;
   @StorageLink('fontScale') fontScale: number = 1.0;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('appFontFamily') appFontFamily: string = '';
@@ -35,16 +37,25 @@ struct FollowsPage {
   @State fansPn: number = 1;
   @State followsLoadingMore: boolean = false;
   @State fansLoadingMore: boolean = false;
+  @State followedIds: number[] = [];
+  private followsScroller: Scroller = new Scroller();
+  private fansScroller: Scroller = new Scroller();
   private api = TiebaApi.getInstance();
+  private userRepo: UserProfileRepository = UserProfileRepository.getInstance();
+
+  private c(): LumenColors {
+    return lumenOf(this.isDark);
+  }
 
   aboutToAppear(): void {
     void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.bottomInset = v; }).catch(() => {});
     const params = router.getParams() as Record<string, Object>;
     this.uid = parseInt(String(params?.uid || '0'));
     this.currentTab = params?.initialTab === 1 ? 1 : 0;
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
-    this.loadFollows(true);
-    this.loadFans(true);
+    void this.loadFollows(true);
+    void this.loadFans(true);
   }
 
   onIsDarkChange(): void {
@@ -52,52 +63,20 @@ struct FollowsPage {
   }
 
   onPageShow(): void {
-    this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
-  }
-
-  onBackPress(): boolean {
-    NavigationHelper.markBack();
-    return false;
-  }
-
-  pageTransition() {
-    if (NavigationHelper.isFadeTransition()) {
-      if (NavigationHelper.isBack) {
-        PageTransitionEnter({ duration: 300, curve: Curve.FastOutSlowIn })
-          .opacity(0)
-        PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn })
-          .opacity(0)
-          .scale({ x: 0.94, y: 0.94 })
-      } else {
-        PageTransitionEnter({ duration: 300, curve: Curve.FastOutSlowIn })
-          .opacity(0)
-          .scale({ x: 0.96, y: 0.96 })
-        PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn })
-          .opacity(0)
-          .scale({ x: 1.04, y: 1.04 })
-      }
-    } else if (NavigationHelper.isBack) {
-      PageTransitionEnter({ duration: 350, curve: Curve.FastOutSlowIn })
-        .slide(SlideEffect.Left)
-      PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn })
-        .slide(SlideEffect.Right)
-    } else {
-      PageTransitionEnter({ duration: 350, curve: Curve.FastOutSlowIn })
-        .slide(SlideEffect.Right)
-      PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn })
-        .slide(SlideEffect.Left)
-    }
   }
 
   private parseUserList(raw: Dict, key: string): Dict[] {
     const arr = raw[key];
     if (!Array.isArray(arr)) return [];
-    return arr.map((item: Dict): Dict => ({
+    return (arr as Dict[]).map((item: Dict): Dict => ({
       id: getNum(item, 'id', 'user_id', 'uid', 'userid'),
       portrait: getStr(item, 'portrait', 'user_portrait', 'portrait_url', 'avatar'),
       name: getStr(item, 'name', 'user_name', 'username', 'un'),
-      name_show: getStr(item, 'name_show', 'nickname', 'nick_name', 'nickName', 'show_name')
+      name_show: getStr(item, 'name_show', 'nickname', 'nick_name', 'nickName', 'show_name'),
+      intro: getStr(item, 'intro', 'introduction', 'desc', 'abstract', 'slogan'),
+      is_followed: getNum(item, 'is_followed', 'isFollowed', 'is_follow', 'isFollow', 'followed', 'follow_status'),
+      is_mutual: getNum(item, 'is_mutual', 'isMutual', 'mutual', 'friend')
     }));
   }
 
@@ -125,7 +104,7 @@ struct FollowsPage {
       } else {
         this.followsList = this.followsList.concat(list);
       }
-      this.followsHasMore = getNum(raw, 'has_more') === 1;
+      this.followsHasMore = getNum(raw, 'has_more') === 1 || getNum(raw, 'hasMore') === 1 || list.length >= 50;
       this.followsPn = this.followsPn + 1;
     } catch (e) {
       console.info('TiebaLite: FollowsPage loadFollows fail: ' + String(e));
@@ -162,7 +141,8 @@ struct FollowsPage {
         this.fansList = this.fansList.concat(list);
       }
       const pageObj = raw.page as Dict || {};
-      this.fansHasMore = getNum(pageObj, 'has_more') === 1;
+      this.fansHasMore = getNum(pageObj, 'has_more') === 1 || getNum(raw, 'has_more') === 1 ||
+        getNum(raw, 'hasMore') === 1 || list.length >= 50;
       this.fansPn = this.fansPn + 1;
     } catch (e) {
       console.info('TiebaLite: FollowsPage loadFans fail: ' + String(e));
@@ -180,137 +160,226 @@ struct FollowsPage {
     NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(id) });
   }
 
+  private isFollowed(item: Dict): boolean {
+    const id = getNum(item, 'id');
+    if (this.followedIds.indexOf(id) >= 0) return true;
+    return getNum(item, 'is_followed') === 1;
+  }
+
+  private isMutual(item: Dict): boolean {
+    return getNum(item, 'is_mutual') === 1 || getNum(item, 'is_followed') === 2;
+  }
+
+  private async toggleFollow(item: Dict): Promise<void> {
+    const id = getNum(item, 'id');
+    if (id <= 0) return;
+    const portrait = getStr(item, 'portrait');
+    try {
+      if (this.isFollowed(item)) {
+        await this.userRepo.unfollowUser(portrait);
+        this.followedIds = this.followedIds.filter((v: number) => v !== id);
+      } else {
+        await this.userRepo.followUser(portrait);
+        this.followedIds = this.followedIds.concat(id);
+        promptAction.showToast({ message: '已关注', duration: 1000 });
+      }
+    } catch (e) {
+      promptAction.showToast({ message: '操作失败，请稍后重试', duration: 1200 });
+    }
+  }
+
   @Builder
-  userItem(item: Dict) {
+  private userItem(item: Dict) {
     Row() {
       Avatar({
         portrait: buildPortraitUrl(getStr(item, 'portrait')),
-        avatarSize: 44,
+        avatarSize: 48,
         defaultName: getStr(item, 'name_show') || getStr(item, 'name') || ''
       })
       Column() {
-        Text(getStr(item, 'name_show') || getStr(item, 'name') || '未知用户')
-          .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontWeight(FontWeight.Medium).fontColor(textPrimary(this.isDark))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (getStr(item, 'name') && getStr(item, 'name_show') !== getStr(item, 'name')) {
-          Text('贴吧ID: ' + getStr(item, 'name'))
-            .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textTertiary(this.isDark)).margin({ top: 2 })
+        Row() {
+          Text(getStr(item, 'name_show') || getStr(item, 'name') || '未知用户')
+            .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
+            .fontWeight(FontWeight.Medium).fontColor(this.c().ink)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.isMutual(item)) {
+            Text('互相关注')
+              .fontFamily(this.appFontFamily).fontSize(Math.round(9 * this.fontScale))
+              .fontColor(this.c().accentInk)
+              .height(18).padding({ left: 5, right: 5 }).margin({ left: 6 })
+              .borderRadius(5)
+              .backgroundColor(this.isDark ? this.c().accentWeak : 'rgba(220,245,239,0.92)')
+          }
         }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Text(getStr(item, 'intro') || (getStr(item, 'name') ? '贴吧 ID: ' + getStr(item, 'name') : '还没有简介'))
+          .fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale))
+          .fontColor(this.c().ink3).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').margin({ top: 5 })
       }
-      .margin({ left: 12 }).layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Image($r('app.media.ic_arrow_back')).width(Math.round(16 * this.fontScale)).height(Math.round(16 * this.fontScale))
-        .fillColor(textTertiary(this.isDark)).rotate({ angle: 180 })
+      .layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: 12 })
+
+      Text(this.isFollowed(item) ? (this.isMutual(item) ? '已互关' : '已关注') : '+ 关注')
+        .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.isFollowed(item) ? this.c().ink2 : (this.isDark ? '#06211D' : '#FFFFFF'))
+        .height(34).padding({ left: 15, right: 15 })
+        .borderRadius(17)
+        .backgroundColor(this.isFollowed(item)
+          ? (this.isDark ? this.c().surface2 : 'rgba(255,255,255,0.88)')
+          : this.c().accent)
+        .border({ width: this.isFollowed(item) ? 1 : 0, color: this.isFollowed(item) ? this.c().line : Color.Transparent })
+        .margin({ left: 10 })
+        .onClick(() => { void this.toggleFollow(item); })
     }
-    .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
     .alignItems(VerticalAlign.Center)
     .onClick(() => { this.openUserProfile(item); })
   }
 
-  build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor(textPrimary(this.isDark)).onClick(() => NavigationHelper.back())
-          Text(this.currentTab === 0 ? '我的粉丝' : '我的关注').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).margin({ left: 16 })
-          Blank()
-        }
-        .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
+  @Builder
+  private emptyBlock(title: string, desc: string, iconRes: Resource) {
+    Column() {
+      LumenStatePanel({ title: title, desc: desc, iconRes: iconRes })
+    }
+    .width('100%').padding({ left: 24, right: 24, top: 24 })
+  }
 
-        Row() {
-          Text('粉丝').fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
-            .fontColor(this.currentTab === 0 ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-            .fontWeight(this.currentTab === 0 ? FontWeight.Bold : FontWeight.Normal)
-            .layoutWeight(1).textAlign(TextAlign.Center).padding(12)
-            .onClick(() => { this.currentTab = 0; })
-          Text('关注').fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
-            .fontColor(this.currentTab === 1 ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-            .fontWeight(this.currentTab === 1 ? FontWeight.Bold : FontWeight.Normal)
-            .layoutWeight(1).textAlign(TextAlign.Center).padding(12)
-            .onClick(() => { this.currentTab = 1; })
-        }
-        .width('100%')
+  @Builder
+  private listFooter(loadingMore: boolean, hasMore: boolean) {
+    Row() {
+      if (loadingMore) {
+        GearLoading({ gearSize: 18, color: this.c().ink3 })
+        Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale)).fontColor(this.c().ink3).margin({ left: 6 })
+      } else {
+        Text(hasMore ? '上拉加载更多' : '没有更多了')
+          .fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale)).fontColor(this.c().ink3)
       }
-      .width('100%')
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .position({ x: 0, y: 0 })
-      .zIndex(3)
-        if (this.currentTab === 0) {
-          if (this.fansLoading && this.fansList.length === 0) {
-            LoadingState({ message: '加载中...' })
-          } else if (this.fansError && this.fansList.length === 0) {
-            ErrorState({ message: this.fansError, onRetryAction: (): void => { void this.loadFans(true); } })
-          } else {
-            List() {
-              ListItem() {
-                Column() { Blank().height(90 + this.topInset) }
-                .width('100%')
-              }
-              ForEach(this.fansList, (item: Dict) => {
-                ListItem() {
-                  this.userItem(item)
-                }
-              }, (item: Dict) => String(getNum(item, 'id')))
-              if (this.fansHasMore || this.fansList.length > 0) {
-                ListItem() {
-                  Row() {
-                    if (this.fansLoadingMore) {
-                      GearLoading({ gearSize: 20, color: this.primaryColor })
-                    } else {
-                      Text(this.fansHasMore ? '上拉加载更多' : '没有更多了').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textTertiary(this.isDark))
-                    }
-                  }
-                  .width('100%').height(48).justifyContent(FlexAlign.Center)
-                }
-              }
-            }
-            .width('100%').height('100%').edgeEffect(EdgeEffect.Spring)
-            .onReachEnd(() => { void this.loadFans(false); })
+    }
+    .width('100%').height(56).justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  private fansContent() {
+    if (this.fansLoading && this.fansList.length === 0) {
+      Column() {
+        GearLoading({ gearSize: 32, color: this.c().accent })
+        Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(this.c().ink3).margin({ top: 12 })
+      }
+      .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else if (this.fansError.length > 0 && this.fansList.length === 0) {
+      this.emptyBlock(this.fansError, '网络波动时可以先返回，稍后再试', $r('app.media.ic_warning'))
+    } else if (this.fansList.length === 0) {
+      this.emptyBlock('还没有粉丝', '发帖、回复多了，慢慢就会有人来', $r('app.media.ic_person'))
+    } else {
+      List({ scroller: this.fansScroller }) {
+        ForEach(this.fansList, (item: Dict) => {
+          ListItem() { this.userItem(item) }
+        }, (item: Dict) => 'fan_' + String(getNum(item, 'id')))
+        ListItem() { this.listFooter(this.fansLoadingMore, this.fansHasMore) }
+        ListItem() { Column().width('100%').height(76 + this.bottomInset) }
+      }
+      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
+      .onReachEnd(() => { void this.loadFans(false); })
+    }
+  }
+
+  @Builder
+  private followsContent() {
+    if (this.followsLoading && this.followsList.length === 0) {
+      Column() {
+        GearLoading({ gearSize: 32, color: this.c().accent })
+        Text('加载中...').fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(this.c().ink3).margin({ top: 12 })
+      }
+      .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else if (this.followsError.length > 0 && this.followsList.length === 0) {
+      this.emptyBlock(this.followsError, '网络波动时可以先返回，稍后再试', $r('app.media.ic_warning'))
+    } else if (this.followsList.length === 0) {
+      this.emptyBlock('还没有关注的人', '遇到喜欢的吧友，点一下关注就会出现在这里', $r('app.media.ic_person'))
+    } else {
+      List({ scroller: this.followsScroller }) {
+        ForEach(this.followsList, (item: Dict) => {
+          ListItem() { this.userItem(item) }
+        }, (item: Dict) => 'follow_' + String(getNum(item, 'id')))
+        ListItem() { this.listFooter(this.followsLoadingMore, this.followsHasMore) }
+        ListItem() { Column().width('100%').height(76 + this.bottomInset) }
+      }
+      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
+      .onReachEnd(() => { void this.loadFollows(false); })
+    }
+  }
+
+  build() {
+    HdsNavDestination() {
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column().width('100%').height('100%').backgroundColor(this.c().bg)
+        Column() {
+          Blank().height(88 + this.topInset)
+          Row() {
+            LumenGlassSegmented({
+              items: ['关注 ' + String(this.followsList.length), '粉丝 ' + String(this.fansList.length)],
+              selected: this.currentTab,
+              onSelect: (index: number): void => { this.currentTab = index; }
+            })
           }
-        } else {
-          if (this.followsLoading && this.followsList.length === 0) {
-            LoadingState({ message: '加载中...' })
-          } else if (this.followsError && this.followsList.length === 0) {
-            ErrorState({ message: this.followsError, onRetryAction: (): void => { void this.loadFollows(true); } })
+          .width('100%').padding({ left: 16, right: 16, top: 4, bottom: 8 })
+
+          Text('关注和粉丝列表仅对登录用户可见')
+            .fontFamily(this.appFontFamily).fontSize(Math.round(10.5 * this.fontScale))
+            .fontColor(this.c().ink3)
+            .width('100%').textAlign(TextAlign.Center)
+            .margin({ bottom: 4 })
+
+          if (this.currentTab === 0) {
+            this.followsContent()
           } else {
-            List() {
-              ListItem() {
-                Column() { Blank().height(90 + this.topInset) }
-                .width('100%')
-              }
-              ForEach(this.followsList, (item: Dict) => {
-                ListItem() {
-                  this.userItem(item)
-                }
-              }, (item: Dict) => String(getNum(item, 'id')))
-              if (this.followsHasMore || this.followsList.length > 0) {
-                ListItem() {
-                  Row() {
-                    if (this.followsLoadingMore) {
-                      GearLoading({ gearSize: 20, color: this.primaryColor })
-                    } else {
-                      Text(this.followsHasMore ? '上拉加载更多' : '没有更多了').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textTertiary(this.isDark))
-                    }
-                  }
-                  .width('100%').height(48).justifyContent(FlexAlign.Center)
-                }
-              }
-            }
-            .width('100%').height('100%').edgeEffect(EdgeEffect.Spring)
-            .onReachEnd(() => { void this.loadFollows(false); })
+            this.fansContent()
           }
         }
+        .width('100%').height('100%').alignItems(HorizontalAlign.Start)
       }
       .width('100%').height('100%')
     }
-    
+    .titleBar({
+      content: {
+        title: { mainTitle: '关注与粉丝' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.followsScroller, this.fansScroller])
+  }
+
+  onBackPress(): boolean {
+    NavigationHelper.markBack();
+    return false;
+  }
+
+  pageTransition() {
+    if (NavigationHelper.isFadeTransition()) {
+      if (NavigationHelper.isBack) {
+        PageTransitionEnter({ duration: 300, curve: Curve.FastOutSlowIn }).opacity(0)
+        PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn }).opacity(0).scale({ x: 0.94, y: 0.94 })
+      } else {
+        PageTransitionEnter({ duration: 300, curve: Curve.FastOutSlowIn }).opacity(0).scale({ x: 0.96, y: 0.96 })
+        PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn }).opacity(0).scale({ x: 1.04, y: 1.04 })
+      }
+    } else if (NavigationHelper.isBack) {
+      PageTransitionEnter({ duration: 350, curve: Curve.FastOutSlowIn }).slide(SlideEffect.Left)
+      PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn }).slide(SlideEffect.Right)
+    } else {
+      PageTransitionEnter({ duration: 350, curve: Curve.FastOutSlowIn }).slide(SlideEffect.Right)
+      PageTransitionExit({ duration: 300, curve: Curve.FastOutSlowIn }).slide(SlideEffect.Left)
+    }
   }
 }
-

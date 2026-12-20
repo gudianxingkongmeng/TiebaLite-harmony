@@ -20,8 +20,12 @@ export default class HomeRepository {
   }
 
   async loadHomeFeed(page: number): Promise<Dict> {
+    // 参考安卓 ExploreNetworkDataSource#personalizedThread：
+    // load_type 1 = 下拉刷新，2 = 加载更多。旧实现固定传 0，
+    // 服务端对非法 load_type 会直接回空壳（只有 error_code/logid）。
+    const loadType: number = page > 1 ? 2 : 1;
     return new Promise<Dict>((resolve, reject) => {
-      this.api.personalized(0, page, {
+      this.api.personalized(loadType, page, {
         onSuccess: (data) => resolve(data),
         onError: (code, msg) => reject({ code, msg })
       });

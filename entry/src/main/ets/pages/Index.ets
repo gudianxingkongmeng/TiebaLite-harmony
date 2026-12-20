@@ -10,15 +10,20 @@ import { blendWithBg, cardBg, darkenColor, dividerColor, pageBg, textAccent, tex
 import PreferencesManager from '../core/storage/PreferencesManager';
 import Window from '@ohos.window';
 import { NavigationHelper } from '../core/utils/NavigationHelper';
+import AccountManager from '../core/auth/AccountManager';
+import { DEV_BDUSS, DEV_STOKEN } from '../core/auth/DevCookie';
 import { consumePendingDeepLink } from '../core/utils/DeepLinkHelper';
 import { parseTiebaLink, readClipBoardText, isSameClipText, rememberClipText } from '../core/utils/ClipboardLinkDetector';
 import { ClipLink } from '../core/utils/ClipboardLinkDetector';
 import PbPageRepository from '../core/repository/PbPageRepository';
 import ForumRepository from '../core/repository/ForumRepository';
 import SignInService from '../service/SignInService';
-import NetworkUtil from '../core/utils/NetworkUtil';
 import Avatar from '../components/Avatar';
 import { Dict } from '../core/types/Dict';
+import { HdsTabs, HdsTabsController, HdsTabsFloatingStyle, hdsMaterial, SystemMaterialParams } from '@kit.UIDesignKit';
+import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { LumenBreakpoint, LumenDetailPane, LumenLayout, LumenRail, LumenSidebar, LumenTitleBar } from '../components/lumen/ResponsiveShell';
+import { Lumen } from '../core/theme/LumenTokens';
 
 @Entry
 @Component
@@ -27,13 +32,11 @@ struct Index {
   private hexG: number = 0;
   private hexB: number = 0;
   @State currentTab: number = 0;
-  @State bgColor: string = pageBg(AppStorage.Get<boolean>('isDarkTheme') ?? false);
+  @State bgColor: string = (AppStorage.Get<boolean>('isDarkTheme') ?? false) ? Lumen.dark.bg : Lumen.light.bg;
   @StorageLink('primaryColor') @Watch('onPrimaryColorChanged') primaryColor: string = '#4477E0';
   @StorageLink('secondaryColor') @Watch('onPrimaryColorChanged') secondaryColor: string = '#575E71';
   @StorageLink('tertiaryColor') @Watch('onPrimaryColorChanged') tertiaryColor: string = '#5F5791';
   @State themePrimary: string = '#4477E0';
-  @StorageLink('navStyle') navStyle: number = 1;
-  @StorageLink('showNavLabels') showNavLabels: boolean = true;
   @StorageLink('isDarkTheme') @Watch('onDarkThemeChanged') isDark: boolean = false;
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @StorageLink('headerAlpha') headerAlpha: number = 25;
@@ -42,6 +45,10 @@ struct Index {
   @State indicatorWidth: number = 20;
   @State barWidth: number = 0;
   @State bottomInset: number = 0;
+  /** 宽屏断点：由根容器实时宽度决定，不额外订阅窗口事件 */
+  @State viewportWidth: number = 360;
+  @State safeTop: number = 0;
+  @State sidebarCollapsed: boolean = false;
 
   @State touchX: number = 0;
   @State touchY: number = 0;
@@ -69,9 +76,40 @@ struct Index {
     $r('app.media.ic_notifications'),
     $r('app.media.ic_person')
   ];
+  private tabsController: HdsTabsController = new HdsTabsController();
+
+  /** HDS 底栏页签图标（系统符号，跟随主题色） */
+  private tabSymbol(index: number, selected: boolean): Resource {
+    if (index === 0) {
+      return selected ? $r('sys.symbol.house_fill') : $r('sys.symbol.house');
+    }
+    if (index === 1) {
+      return selected ? $r('sys.symbol.compass') : $r('sys.symbol.compass');
+    }
+    if (index === 2) {
+      return selected ? $r('sys.symbol.bell_fill') : $r('sys.symbol.bell');
+    }
+    return selected ? $r('sys.symbol.person_fill') : $r('sys.symbol.person');
+  }
+
+  private hdsTabStyle(index: number): BottomTabBarStyle {
+    const normalColor: string = this.isDark ? Lumen.dark.ink3 : Lumen.light.ink3;
+    const accentColor: string = this.isDark ? Lumen.dark.accent : Lumen.light.accent;
+    const normalIcon: SymbolGlyphModifier =
+      new SymbolGlyphModifier(this.tabSymbol(index, false)).fontColor([normalColor]).fontSize(24);
+    const selectedIcon: SymbolGlyphModifier =
+      new SymbolGlyphModifier(this.tabSymbol(index, true)).fontColor([accentColor]).fontSize(24);
+    return new BottomTabBarStyle({ normal: normalIcon, selected: selectedIcon }, this.tabs[index])
+      .labelStyle({
+        font: { size: 11 },
+        selectedColor: accentColor,
+        unselectedColor: normalColor
+      });
+  }
 
   aboutToAppear(): void {
     void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.bottomInset = v; }).catch(() => {});
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.safeTop = v; }).catch(() => {});
     const t0 = new Date().getTime();
     console.info('TiebaLite: [B1] Index aboutToAppear start t=' + t0);
     AppRouter.navigate = (page: string, params?: Record<string, Object>) => {
@@ -81,6 +119,13 @@ struct Index {
     };
     this.consumeDeepLink();
     this.loadNavPrefs();
+    // DEV-LOGIN-BEGIN
+    if (!AccountManager.getInstance().isLoggedIn()) {
+      void AccountManager.getInstance().addAccount(DEV_BDUSS, DEV_STOKEN).then((acc) => {
+        console.info('TiebaLite: [DEV] injected login uid=' + (acc ? acc.uid : -1));
+      }).catch(() => {});
+    }
+    // DEV-LOGIN-END
     console.info('TiebaLite: [B3] Index aboutToAppear end t=' + (new Date().getTime() - t0) + 'ms');
     setTimeout(() => { this.updateIndicator(); }, 0);
     setTimeout(() => { void this.checkClipboardLink(); }, 800);
@@ -89,12 +134,12 @@ struct Index {
 
   onPrimaryColorChanged(): void {
     this.themePrimary = this.primaryColor;
-    this.bgColor = pageBg(this.isDark);
+    this.bgColor = this.isDark ? Lumen.dark.bg : Lumen.light.bg;
     this.updateSystemBarColors(this.primaryColor);
   }
 
   onDarkThemeChanged(): void {
-    this.bgColor = pageBg(this.isDark);
+    this.bgColor = this.isDark ? Lumen.dark.bg : Lumen.light.bg;
     this.updateSystemBarColors(this.primaryColor);
   }
 
@@ -215,7 +260,7 @@ struct Index {
         statusBarContentColor: this.isDark ? '#FFFFFF' : '#000000',
         navigationBarContentColor: this.isDark ? '#FFFFFF' : '#000000'
       });
-      win.setWindowBackgroundColor(pageBg(this.isDark));
+      win.setWindowBackgroundColor(this.isDark ? Lumen.dark.bg : Lumen.light.bg);
       try { win.setWindowSystemBarEnable(['status']); } catch (_) {}
     } catch (e) {
       console.error('TiebaLite: Index updateSystemBarColors error: ' + JSON.stringify(e));
@@ -225,31 +270,24 @@ struct Index {
   async loadNavPrefs(): Promise<void> {
     try {
       const prefs = PreferencesManager.getInstance();
-      const ns = await prefs.getInt('nav_style', 0);
-      const snl = await prefs.getBoolean('show_nav_labels', true);
       const stp = await prefs.getBoolean('show_thread_preview', true);
       const srf = await prefs.getBoolean('show_recent_forums', true);
       const ssd = await prefs.getBoolean('show_swiper_dots', true);
       const cs = await prefs.getInt('card_style', 0);
       const sb = await prefs.getBoolean('sign_badge', false);
       const pt = await prefs.getInt('page_transition_style', 0);
+      const ola = await prefs.getBoolean('open_links_in_app', true);
     const ha = await prefs.getInt('header_alpha', 25);
     const sbr = await prefs.getInt('search_box_round', 100);
-      AppStorage.SetOrCreate('navStyle', ns);
-      AppStorage.SetOrCreate('showNavLabels', snl);
       AppStorage.SetOrCreate('showThreadPreview', stp);
       AppStorage.SetOrCreate('showRecentForums', srf);
       AppStorage.SetOrCreate('showSwiperDots', ssd);
       AppStorage.SetOrCreate('cardStyle', cs);
       AppStorage.SetOrCreate('signBadge', sb);
       AppStorage.SetOrCreate('pageTransitionStyle', pt);
+      AppStorage.SetOrCreate('openLinksInApp', ola);
     AppStorage.SetOrCreate('headerAlpha', Math.max(0, Math.min(ha, 100)));
     AppStorage.SetOrCreate('searchBoxRound', Math.max(0, Math.min(sbr, 100)));
-      const ilm = await prefs.getInt('image_load_mode', 0);
-      AppStorage.SetOrCreate('imageLoadMode', Math.max(0, Math.min(ilm, 2)));
-      NetworkUtil.publishWifiState();
-      this.navStyle = ns;
-      this.showNavLabels = snl;
       const dt = await prefs.getInt('default_tab', 0);
       const clamped = Math.max(0, Math.min(dt, this.tabs.length - 1));
       if (clamped !== this.currentTab) {
@@ -262,10 +300,8 @@ struct Index {
   switchTab(index: number): void {
     if (this.currentTab === index) return;
     const fromX = this.getTabCenterX(this.currentTab);
-    AppStorage.SetOrCreate('previewActiveId', '');
-    AppStorage.SetOrCreate('previewActiveVisible', false);
-    const t = AppStorage.get<number>('previewClaimTick') || 0;
-    AppStorage.SetOrCreate<number>('previewClaimTick', t + 1);
+    this.resetPreviewState();
+    this.clearSplitDetail();
     if (this.reduceEffects) {
       this.currentTab = index;
       this.updateIndicator();
@@ -469,107 +505,222 @@ struct Index {
     return 'pages/' + page + '/' + page + 'Page';
   }
 
+  /** 当前断点（compact / widePhone / fold / tablet / 2in1） */
+  private breakpoint(): LumenBreakpoint {
+    return LumenLayout.resolve(this.viewportWidth);
+  }
+
+  /** 单栏内容最大宽度：compact 680、widePhone 720、分栏 360 */
+  private pageMaxWidth(): number {
+    return LumenLayout.contentMax(this.breakpoint());
+  }
+
+  private resetPreviewState(): void {
+    AppStorage.SetOrCreate('previewActiveId', '');
+    AppStorage.SetOrCreate('previewActiveVisible', false);
+    const t = AppStorage.get<number>('previewClaimTick') || 0;
+    AppStorage.SetOrCreate<number>('previewClaimTick', t + 1);
+  }
+
+  /** 分栏右列的内容契约（页面写入，外壳消费） */
+  private hasSplitDetail(): boolean {
+    return (AppStorage.Get<string>('splitDetailTitle') ?? '').length > 0;
+  }
+
+  private clearSplitDetail(): void {
+    AppStorage.SetOrCreate('splitDetailTitle', '');
+    AppStorage.SetOrCreate('splitDetailMeta', '');
+    AppStorage.SetOrCreate('splitDetailExcerpt', '');
+    AppStorage.SetOrCreate('splitDetailImage', '');
+  }
+
+  private onTabChanged(index: number): void {
+    if (this.currentTab === index) {
+      return;
+    }
+    this.currentTab = index;
+    this.resetPreviewState();
+  }
+
+  /** 底栏随断点变形：手机 16 边距、宽屏手机 420 居中、fold 328；平板/2in1 高度归零 */
+  private tabBarFloatingStyle(): HdsTabsFloatingStyle {
+    const bp: LumenBreakpoint = this.breakpoint();
+    if (!LumenLayout.usesTabBar(bp)) {
+      const hidden: HdsTabsFloatingStyle = {
+        barSideMargin: 0,
+        barBottomMargin: 0,
+        gradientMask: { maskColor: '#00000000', maskHeight: 0 },
+        barOpacity: 0,
+        adaptToHandedness: false
+      };
+      return hidden;
+    }
+    const tabMaterial: SystemMaterialParams = {
+      materialType: hdsMaterial.MaterialType.ADAPTIVE,
+      materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+    };
+    const shown: HdsTabsFloatingStyle = {
+      barSideMargin: LumenLayout.barSideMargin(bp, this.viewportWidth),
+      barBottomMargin: 20,
+      gradientMask: { maskColor: this.isDark ? '#CC070809' : '#CCF3F5F8', maskHeight: 92 },
+      systemMaterialEffect: tabMaterial,
+      lightColor: this.isDark ? Lumen.dark.accent : Lumen.light.accent,
+      adaptToHandedness: false,
+      thermoCtrl: false,
+      barOpacity: 1
+    };
+    return shown;
+  }
+
+  /** 四个主 Tab 的单栏内容：宽屏手机 / compact 下按最大宽度居中 */
+  @Builder
+  homeTab() {
+    HomePage({ active: this.currentTab === 0 }).width('100%').height('100%')
+  }
+
+  @Builder
+  exploreTab() {
+    ExplorePage({ active: this.currentTab === 1 }).width('100%').height('100%')
+  }
+
+  @Builder
+  notificationsTab() {
+    NotificationsPage({ active: this.currentTab === 2 }).width('100%').height('100%')
+  }
+
+  @Builder
+  userTab() {
+    UserTabPage({ active: this.currentTab === 3 }).width('100%').height('100%')
+  }
+
   build() {
     Stack() {
       Column()
         .width('100%').height('100%')
         .backgroundColor(this.bgColor)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
       Column() {
-        Stack() {
-          HomePage({ active: this.currentTab === 0 })
-            .width('100%').height('100%')
-            .visibility(this.currentTab === 0 ? Visibility.Visible : Visibility.Hidden)
-          ExplorePage({ active: this.currentTab === 1 })
-            .width('100%').height('100%')
-            .visibility(this.currentTab === 1 ? Visibility.Visible : Visibility.Hidden)
-          NotificationsPage({ active: this.currentTab === 2 })
-            .width('100%').height('100%')
-            .visibility(this.currentTab === 2 ? Visibility.Visible : Visibility.Hidden)
-          UserTabPage({ active: this.currentTab === 3 })
-            .width('100%').height('100%')
-            .visibility(this.currentTab === 3 ? Visibility.Visible : Visibility.Hidden)
+        if (this.breakpoint() === LumenBreakpoint.Desktop) {
+          LumenTitleBar({
+            topInset: this.safeTop,
+            onToggleSidebar: (): void => { this.sidebarCollapsed = !this.sidebarCollapsed; },
+            onOpenSettings: (): void => { NavigationHelper.navigate('pages/settings/SettingsPage'); }
+          })
+        }
+
+        Row() {
+          if (this.breakpoint() === LumenBreakpoint.Tablet) {
+            LumenRail({
+              active: this.currentTab,
+              topInset: this.safeTop,
+              onSelectTab: (index: number): void => { this.switchTab(index); },
+              onOpenSettings: (): void => { NavigationHelper.navigate('pages/settings/SettingsPage'); }
+            })
+          } else if (this.breakpoint() === LumenBreakpoint.Desktop) {
+            LumenSidebar({
+              active: this.currentTab,
+              collapsed: this.sidebarCollapsed,
+              topInset: this.safeTop,
+              onSelectTab: (index: number): void => { this.switchTab(index); },
+              onOpenSettings: (): void => { NavigationHelper.navigate('pages/settings/SettingsPage'); },
+              onToggleCollapse: (): void => { this.sidebarCollapsed = !this.sidebarCollapsed; }
+            })
+          }
+
+          HdsTabs({ controller: this.tabsController, index: this.currentTab }) {
+            TabContent() {
+              Row() {
+                Column() {
+                  this.homeTab()
+                }
+                .width('100%').height('100%')
+                .constraintSize({ maxWidth: this.pageMaxWidth() })
+              }
+              .width('100%').height('100%')
+              .justifyContent(FlexAlign.Center)
+            }.tabBar(this.hdsTabStyle(0))
+
+            TabContent() {
+              Row() {
+                Column() {
+                  this.exploreTab()
+                }
+                .width('100%').height('100%')
+                .constraintSize({ maxWidth: this.pageMaxWidth() })
+              }
+              .width('100%').height('100%')
+              .justifyContent(FlexAlign.Center)
+            }.tabBar(this.hdsTabStyle(1))
+
+            TabContent() {
+              Row() {
+                Column() {
+                  this.notificationsTab()
+                }
+                .width('100%').height('100%')
+                .constraintSize({ maxWidth: this.pageMaxWidth() })
+              }
+              .width('100%').height('100%')
+              .justifyContent(FlexAlign.Center)
+            }.tabBar(this.hdsTabStyle(2))
+
+            TabContent() {
+              Row() {
+                Column() {
+                  this.userTab()
+                }
+                .width('100%').height('100%')
+                .constraintSize({ maxWidth: this.pageMaxWidth() })
+              }
+              .width('100%').height('100%')
+              .justifyContent(FlexAlign.Center)
+            }.tabBar(this.hdsTabStyle(3))
+          }
+          .width(LumenLayout.isSplit(this.breakpoint()) ? LumenLayout.LIST_WIDTH : '100%')
+          .height('100%')
+          .vertical(false)
+          .barPosition(BarPosition.End)
+          .barMode(BarMode.Fixed)
+          .barHeight(LumenLayout.usesTabBar(this.breakpoint()) ? 56 : 0)
+          .barOverlap(true)
+          .scrollable(false)
+          .barFloatingStyle(this.tabBarFloatingStyle())
+          .backgroundColor(Color.Transparent)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          .border({
+            width: { right: LumenLayout.isSplit(this.breakpoint()) ? 0.5 : 0 },
+            color: dividerColor(this.isDark)
+          })
+          .gesture(
+            SwipeGesture({ direction: SwipeDirection.Horizontal, speed: 50 })
+              .onAction((event?: GestureEvent) => {
+                if (event && event.offsetX < 0 && this.currentTab < this.tabs.length - 1) {
+                  this.currentTab = this.currentTab + 1;
+                } else if (event && event.offsetX > 0 && this.currentTab > 0) {
+                  this.currentTab = this.currentTab - 1;
+                }
+              })
+          )
+          .onChange((index: number) => {
+            this.onTabChanged(index);
+          })
+
+          if (LumenLayout.isSplit(this.breakpoint())) {
+            LumenDetailPane({ topInset: this.safeTop })
+              .layoutWeight(1)
+              .constraintSize({
+                minWidth: LumenLayout.detailMinWidth(this.breakpoint(), this.viewportWidth, this.sidebarCollapsed)
+              })
+          }
         }
         .width('100%')
         .layoutWeight(1)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-        .gesture(
-          SwipeGesture({ direction: SwipeDirection.Horizontal, speed: 50 })
-            .onAction((event?: GestureEvent) => {
-              if (event && event.offsetX < 0 && this.currentTab < this.tabs.length - 1) {
-                this.switchTab(this.currentTab + 1);
-              } else if (event && event.offsetX > 0 && this.currentTab > 0) {
-                this.switchTab(this.currentTab - 1);
-              }
-            })
-        )
+        .constraintSize({ maxWidth: LumenLayout.FRAME_MAX_WIDTH })
       }
       .width('100%')
       .height('100%')
-
-      Row() {
-        Blank()
-        Stack() {
-          Canvas(this.liquidCtx)
-            .width('100%')
-            .height('100%')
-            .hitTestBehavior(HitTestMode.None)
-          Row() {
-            ForEach(this.tabs, (tab: string, index: number) => {
-              Column() {
-                Image(this.iconResources[index])
-                  .width(24).height(24)
-                  .fillColor(index === this.currentTab ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-                if (this.showNavLabels) {
-                  Text(tab)
-                    .fontFamily(this.appFontFamily).fontSize(11)
-                    .fontColor(index === this.currentTab ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-                    .margin({ top: 1 })
-                }
-                if (index === this.currentTab) {
-                  Column()
-                    .width(this.indicatorWidth)
-                    .height(2.5)
-                    .backgroundColor(this.primaryColor)
-                    .borderRadius(2)
-                    .margin({ top: 3 })
-                }              }
-              .layoutWeight(1)
-              .padding({ top: 7, bottom: 7 })
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-            })
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12 })
-          .hitTestBehavior(HitTestMode.None)
-        }
-        .width('100%')
-        .height(56)
-        .onTouch((event: TouchEvent) => this.handleTabTouch(event))
-        // 液态玻璃：底色取页面背景色而非主题色，与页面内容同色
-        .backgroundColor(this.headerAlpha === 0 ? Color.Transparent :
-          glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-        .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(liquidGlassEffect(0.5, this.headerAlpha))
-        .borderRadius(18)
-        .clip(true)
-        // 不对称描边：上/左更亮，模拟玻璃顶面受光
-        .border({ width: { top: 1.4, left: 1.4, right: 1, bottom: 0.8 },
-          color: liquidGlassEdge(this.isDark, 0.5, this.headerAlpha) })
-        .shadow({ radius: 10, color: glassTintShadow(this.primaryColor, this.isDark, this.headerAlpha), offsetY: 3 })
-        .onAreaChange((_old: Area, newArea: Area) => {
-          const w = newArea.width as number;
-          if (w > 0 && Math.abs(w - this.barWidth) > 0.5) {
-            this.barWidth = w;
-            this.updateIndicator();
-          }
-        })
-        Blank()
-      }
-.width('100%')
-        .padding({ left: 32, right: 32 })
-        .position({ bottom: 8 + this.bottomInset })
+      .alignItems(HorizontalAlign.Center)
 
       if (this.showClipLinkDialog) {
         Column() {
@@ -633,12 +784,21 @@ struct Index {
     .height('100%')
     .backgroundColor(this.bgColor)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      const w: number = newValue.width as number;
+      if (w > 0 && Math.abs(w - this.viewportWidth) > 0.5) {
+        this.viewportWidth = w;
+      }
+    })
   }
 
   onBackPress(): boolean {
     if (this.showClipLinkDialog) {
       this.closeClipLinkDialog();
+      return true;
+    }
+    if (LumenLayout.isSplit(this.breakpoint()) && this.hasSplitDetail()) {
+      this.clearSplitDetail();
       return true;
     }
     if (this.currentTab !== 0) {

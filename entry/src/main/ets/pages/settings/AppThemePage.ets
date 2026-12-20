@@ -1,12 +1,24 @@
 import { TopInsetHelper } from '../../core/utils/TopInsetHelper';
 import common from '@ohos.app.ability.common';
+import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import router from '@ohos.router';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
-import { pageBg, textPrimary, textTertiary, textAccent, dividerColor, surfaceVariant, glassTopBarSurface, glassTopBarEffect } from '../../core/utils/DataHelper';
 import ThemeProvider from '../../core/theme/ThemeProvider';
 import { BUILTIN_THEMES, ThemeDefinition, RECOMMENDED_COLORS } from '../../core/theme/ThemeColors';
-import { VARIANTS, VariantDef, generateVariantScheme, ColorTriple } from '../../core/theme/ThemeVariant';
+import { VARIANTS, VariantDef, generateVariantScheme } from '../../core/theme/ThemeVariant';
+import { DarkMode } from '../../core/theme/ThemeConfig';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenNavRow,
+  LumenToggleRow,
+  LumenNote,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 const MORE_COLORS: string[] = [
   '#FFFFFF', '#F2F3F5', '#D9DBE0', '#B0B3BB', '#8A8E96', '#666A73',
@@ -33,148 +45,319 @@ interface TripleSwatchConfig {
 @Entry
 @Component
 struct AppThemePage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
+  private scroller: Scroller = new Scroller();
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') @Watch('onPrimaryChange') primaryColor: string = '#4477E0';
   @StorageLink('customColor') customColor: string = '';
   @StorageLink('customVariant') customVariant: string = 'fidelity';
-  @StorageProp('secondaryColor') secondaryColor: string = '#575E71';
-  @StorageProp('tertiaryColor') tertiaryColor: string = '#5F5791';
+  @StorageLink('darkMode') darkMode: number = 0;
+  @StorageLink('isAmoled') isAmoled: boolean = false;
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @State themes: ThemeDefinition[] = BUILTIN_THEMES;
   @State selectedIndex: number = 0;
   @State previewColor: string = '#4477E0';
   @State hexInput: string = '';
-  @State bg: string = pageBg(false);
   @State r: number = 68;
   @State g: number = 119;
   @State b: number = 224;
   @State showColorSheet: boolean = false;
+  private themeProvider: ThemeProvider = ThemeProvider.getInstance();
+
   async aboutToAppear(): Promise<void> {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    this.bg = pageBg(this.isDark);
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
-    const config = ThemeProvider.getInstance().getConfig();
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
+    const config = this.themeProvider.getConfig();
     this.selectedIndex = config.themeIndex;
     this.previewColor = config.customColor.length > 0 ? config.customColor : BUILTIN_THEMES[this.selectedIndex].swatch;
     this.hexInput = this.previewColor;
     this.rgbFromHex(this.previewColor);
   }
+
   onIsDarkChange(): void {
-    this.bg = pageBg(this.isDark);
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.bg);
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
+
   onPrimaryChange(): void {
-    this.bg = pageBg(this.isDark);
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.bg);
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
+  }
+
+  private appearanceIndex(): number {
+    if (this.darkMode === DarkMode.LIGHT) {
+      return 1;
+    }
+    if (this.darkMode === DarkMode.DARK || this.darkMode === DarkMode.AMOLED) {
+      return 2;
+    }
+    return 0;
+  }
+
+  private themeName(): string {
+    if (this.customColor.length > 0) {
+      return '自定义 · ' + this.customColor.toUpperCase();
+    }
+    return this.selectedIndex >= 0 && this.selectedIndex < BUILTIN_THEMES.length
+      ? BUILTIN_THEMES[this.selectedIndex].name
+      : '浮光';
+  }
+
+  @Builder
+  private appearanceCard(index: number, label: string) {
+    Column() {
+      Row() {
+        if (index === 2) {
+          Column()
+            .layoutWeight(1)
+            .height(28)
+            .backgroundColor('#121519')
+        } else {
+          Column()
+            .layoutWeight(1)
+            .height(28)
+            .backgroundColor(index === 1 ? '#F1F3F7' : '#FFFFFF')
+            .border({ width: { right: index === 0 ? 1 : 0 }, color: '#D7DDE6' })
+          if (index === 0) {
+            Column()
+              .layoutWeight(1)
+              .height(28)
+              .backgroundColor('#121519')
+          }
+        }
+      }
+      .width('100%')
+      .height(28)
+      .borderRadius(8)
+      .clip(true)
+      .backgroundColor(index === 2 ? '#121519' : '#FFFFFF')
+      .border({ width: 0.5, color: this.isDark ? '#303641' : '#E3E7EE' })
+
+      Text(label)
+        .fontFamily(this.appFontFamily)
+        .fontSize(11)
+        .fontWeight(this.appearanceIndex() === index ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(this.appearanceIndex() === index ? lumenPal(this.isDark).ink : lumenPal(this.isDark).ink3)
+        .margin({ top: 7 })
+    }
+    .layoutWeight(1)
+    .padding(9)
+    .borderRadius(16)
+    .backgroundColor(lumenPal(this.isDark).surface)
+    .border({
+      width: this.appearanceIndex() === index ? 1.5 : 1,
+      color: this.appearanceIndex() === index ? lumenPal(this.isDark).accent : lumenPal(this.isDark).line
+    })
+    .margin({ right: index < 2 ? 8 : 0 })
+    .onClick(() => {
+      const mode: DarkMode = index === 1 ? DarkMode.LIGHT : (index === 2 ? DarkMode.DARK : DarkMode.FOLLOW_SYSTEM);
+      void this.themeProvider.setDarkMode(mode);
+      try {
+        const appCtx = getContext(this).getApplicationContext();
+        appCtx.setColorMode(mode === DarkMode.FOLLOW_SYSTEM
+          ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+          : (mode === DarkMode.DARK
+            ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+            : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT));
+      } catch (e) {
+        console.warn('TiebaLite: appTheme setColorMode failed ' + JSON.stringify(e));
+      }
+    })
+  }
+
+  @Builder
+  private themeSwatch(theme: ThemeDefinition, index: number) {
+    Stack() {
+      Circle()
+        .width(28)
+        .height(28)
+        .fill(this.isDark ? theme.primaryDark : theme.primaryLight)
+      if (index === this.selectedIndex && this.customColor.length === 0) {
+        Circle()
+          .width(34)
+          .height(34)
+          .fill(Color.Transparent)
+          .stroke(lumenPal(this.isDark).accent)
+          .strokeWidth(2)
+        Image($r('app.media.ic_check'))
+          .width(12)
+          .height(12)
+          .fillColor(this.isDark ? '#111418' : '#FFFFFF')
+      }
+    }
+    .width(36)
+    .height(36)
+    .margin({ right: 5, bottom: 8 })
+    .onClick(() => {
+      void this.selectTheme(index);
+    })
+  }
+
+  private async selectTheme(index: number): Promise<void> {
+    this.selectedIndex = index;
+    await this.themeProvider.setThemeIndex(index);
+    this.previewColor = BUILTIN_THEMES[index].swatch;
+    this.hexInput = this.previewColor;
+    this.rgbFromHex(this.previewColor);
+    this.showColorSheet = false;
+    if (this.customColor.length > 0) {
+      await this.themeProvider.setCustomColor('');
+    }
   }
 
   build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.bg)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark)).onClick(() => router.back())
-          Text('主题设置').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
-        }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .backgroundColor(glassTopBarSurface(this.bg, this.isDark, this.headerAlpha))
-      .backdropBlur(this.headerAlpha > 0 ? 35 : 0)
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-.position({ x: 0, y: 0 })
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
 
-.zIndex(2)
+              LumenSectionLabel({ isDark: this.isDark, title: '外观', fontFamily: this.appFontFamily })
+              Row() {
+                this.appearanceCard(0, '跟随系统')
+                this.appearanceCard(1, '浅色')
+                this.appearanceCard(2, '深色')
+              }
+              .width('100%')
 
-      Scroll() {
-        Column() {
+              LumenSectionLabel({ isDark: this.isDark, title: '主题色', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                Column() {
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    ForEach(this.themes, (theme: ThemeDefinition, index: number) => {
+                      this.themeSwatch(theme, index)
+                    }, (theme: ThemeDefinition) => theme.name)
+                  }
+                  .width('100%')
+                  Text(this.themeName())
+                    .fontFamily(this.appFontFamily)
+                    .fontSize(11.5)
+                    .fontColor(lumenPal(this.isDark).ink3)
+                    .width('100%')
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 12, bottom: 6 })
+                .alignItems(HorizontalAlign.Start)
 
-        Blank().height(46 + this.topInset)
-          Text('内置主题').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-          ForEach(this.themes, (theme: ThemeDefinition, idx: number) => {
-            Row() {
-              this.ColorTripleSwatch({
-                primary: this.isDark ? theme.primaryDark : theme.primaryLight,
-                secondary: this.isDark ? theme.secondaryDark : theme.secondaryLight,
-                tertiary: this.isDark ? theme.tertiaryDark : theme.tertiaryLight,
-                size: 30,
-                highlight: idx === this.selectedIndex && this.customColor.length === 0
+                LumenDivider({ isDark: this.isDark, inset: 16 })
+                LumenNavRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_brush'),
+                  tone: 'coral',
+                  title: '自定义主题色',
+                  value: this.customColor.length > 0 ? this.customColor.toUpperCase() : '选择',
+                  valueAccent: true,
+                  fontFamily: this.appFontFamily,
+                  onTap: () => {
+                    this.previewColor = this.customColor.length > 0
+                      ? this.customColor
+                      : BUILTIN_THEMES[this.selectedIndex].swatch;
+                    this.hexInput = this.previewColor;
+                    this.rgbFromHex(this.previewColor);
+                    this.showColorSheet = true;
+                  }
+                })
+              }
+
+              LumenSectionLabel({ isDark: this.isDark, title: '细节', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_brush'),
+                  tone: 'ink',
+                  title: '深色使用纯黑',
+                  subtitle: '仅深色模式生效，AMOLED 更省电',
+                  isOn: this.isAmoled,
+                  fontFamily: this.appFontFamily,
+                  onChange: (value: boolean) => {
+                    void this.themeProvider.setAmoled(value);
+                  }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenNavRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_person'),
+                  tone: 'teal',
+                  title: '着色方案',
+                  value: this.colorSchemeName(),
+                  fontFamily: this.appFontFamily,
+                  onTap: () => {
+                    this.showColorSheet = true;
+                  }
+                })
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '深色会保留青瓷色相，不做简单反色；开关、链接与选中态共用同一强调色。'
               })
-              Text(theme.name).fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-              Blank()
-              if (idx === this.selectedIndex && this.customColor.length === 0) {
-                Image($r('app.media.ic_check')).width(22).height(22).fillColor(this.primaryColor)
-              }
-            }
-            .width('100%').height(54).padding({ left: 16, right: 16 })
-            .onClick(async () => {
-              this.selectedIndex = idx;
-              await ThemeProvider.getInstance().setThemeIndex(idx);
-              this.previewColor = BUILTIN_THEMES[idx].swatch;
-              this.hexInput = this.previewColor;
-              this.rgbFromHex(this.previewColor);
-              this.showColorSheet = false;
-              if (this.customColor.length > 0) {
-                await ThemeProvider.getInstance().setCustomColor('');
-              }
-            })
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 56 })
-          })
 
-          Row() {
-            this.ColorTripleSwatch({
-              primary: this.customColor.length > 0 ? this.customColor : BUILTIN_THEMES[this.selectedIndex].swatch,
-              secondary: this.customColor.length > 0 ? this.getCustomScheme().secondary : BUILTIN_THEMES[this.selectedIndex].secondaryLight,
-              tertiary: this.customColor.length > 0 ? this.getCustomScheme().tertiary : BUILTIN_THEMES[this.selectedIndex].tertiaryLight,
-              size: 30,
-              highlight: this.customColor.length > 0
-            })
-            Text('自定义').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-            Blank()
-            if (this.customColor.length > 0) {
-              Image($r('app.media.ic_check')).width(22).height(22).fillColor(this.primaryColor)
+              Blank().height(76 + this.bottomInset)
             }
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
           }
-          .width('100%').height(54).padding({ left: 16, right: 16 })
-          .onClick(() => {
-            this.previewColor = this.customColor.length > 0 ? this.customColor : BUILTIN_THEMES[this.selectedIndex].swatch;
-            this.hexInput = this.previewColor;
-            this.rgbFromHex(this.previewColor);
-            this.showColorSheet = true;
-          })
-          Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 56 })
-
-          Text('变体预览').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-          Row() {
-            this.ColorTripleSwatch({ primary: this.primaryColor, secondary: this.secondaryColor, tertiary: this.tertiaryColor, size: 36, highlight: false })
-            Text('当前主题三色方案').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).margin({ left: 12 })
-            Blank()
-          }.width('100%').padding({ left: 16, right: 16 }).height(48)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(this.bg)
-      }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .width('100%').layoutWeight(1)
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
+      .bindSheet($$this.showColorSheet, this.colorSheetBuilder(), {
+        height: SheetSize.LARGE,
+        showClose: false,
+        backgroundColor: Color.Transparent
+      })
     }
-    .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(this.bg)
-    .bindSheet($$this.showColorSheet, this.colorSheetBuilder(), {
-      height: SheetSize.LARGE,
-      showClose: false,
-      backgroundColor: Color.Transparent
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '主题与颜色' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
     })
+    .bindToScrollable([this.scroller])
+  }
+
+  private colorSchemeName(): string {
+    for (const variant of VARIANTS) {
+      if (variant.key === this.customVariant) {
+        return variant.name;
+      }
+    }
+    return '标准';
   }
 
   onBackPress(): boolean {
@@ -197,7 +380,7 @@ struct AppThemePage {
     .clip(true)
     .border({
       width: config.highlight ? 2.5 : 1,
-      color: config.highlight ? this.primaryColor : (this.isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.2)')
+      color: config.highlight ? lumenPal(this.isDark).accent : (this.isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.2)')
     })
   }
 
@@ -211,26 +394,39 @@ struct AppThemePage {
         size: 34,
         highlight: false
       })
-      Text(variant.name).fontFamily(this.appFontFamily).fontSize(12).fontColor(
-        this.customVariant === variant.key ? textAccent(this.primaryColor, this.isDark) : textTertiary(this.isDark)
-      )
+      Text(variant.name)
+        .fontFamily(this.appFontFamily)
+        .fontSize(11)
+        .fontColor(this.customVariant === variant.key ? lumenPal(this.isDark).accentInk : lumenPal(this.isDark).ink3)
     }
-    .onClick(() => { void this.applyVariant(variant.key); })
+    .onClick(() => {
+      void this.applyVariant(variant.key);
+    })
   }
 
   @Builder
   colorSheetBuilder() {
     Column() {
       Row() {
-        Text('选择主题色').fontFamily(this.appFontFamily).fontSize(17).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark))
+        Text('选择主题色')
+          .fontFamily(this.appFontFamily)
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(lumenPal(this.isDark).ink)
         Blank()
-        Text('关闭').fontFamily(this.appFontFamily).fontSize(15).fontColor(textTertiary(this.isDark)).onClick(() => { this.showColorSheet = false; })
+        Text('关闭')
+          .fontFamily(this.appFontFamily)
+          .fontSize(13.5)
+          .fontColor(lumenPal(this.isDark).ink3)
+          .onClick(() => {
+            this.showColorSheet = false;
+          })
       }
-      .width('100%').height(46).padding({ left: 4, right: 4 })
+      .width('100%')
+      .height(46)
 
       Scroll() {
         Column() {
-
           Row() {
             this.ColorTripleSwatch({
               primary: generateVariantScheme(this.previewColor, this.customVariant, this.isDark).primary,
@@ -240,92 +436,160 @@ struct AppThemePage {
               highlight: false
             })
             Text(this.previewColor.toUpperCase())
-              .fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).margin({ left: 10 })
+              .fontFamily(this.appFontFamily)
+              .fontSize(11.5)
+              .fontColor(lumenPal(this.isDark).ink3)
+              .margin({ left: 10 })
             Blank()
-            Text('恢复默认').fontFamily(this.appFontFamily).fontSize(14).fontColor(textAccent(this.primaryColor, this.isDark))
-              .onClick(() => { void this.clearCustomColor(); })
+            Text('恢复默认')
+              .fontFamily(this.appFontFamily)
+              .fontSize(12)
+              .fontColor(lumenPal(this.isDark).accentInk)
+              .onClick(() => {
+                void this.clearCustomColor();
+              })
           }
-          .width('100%').height(52)
+          .width('100%')
+          .height(52)
 
-          Text('推荐色').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).width('100%').padding({ left: 4, top: 8, bottom: 2 })
+          Text('推荐色')
+            .fontFamily(this.appFontFamily)
+            .fontSize(11)
+            .fontColor(lumenPal(this.isDark).ink3)
+            .width('100%')
+            .padding({ top: 8, bottom: 4 })
 
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-            ForEach(RECOMMENDED_COLORS, (c: string) => {
-              Circle().width(36).height(36).fill(c)
-                .stroke(this.previewColor.toUpperCase() === c ? this.primaryColor : (this.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.2)'))
-                .strokeWidth(this.previewColor.toUpperCase() === c ? 3 : 1)
+            ForEach(RECOMMENDED_COLORS, (color: string) => {
+              Circle()
+                .width(34)
+                .height(34)
+                .fill(color)
+                .stroke(this.previewColor.toUpperCase() === color
+                  ? lumenPal(this.isDark).accent
+                  : (this.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.2)'))
+                .strokeWidth(this.previewColor.toUpperCase() === color ? 3 : 1)
                 .margin(7)
-                .onClick(() => { this.applyCustomColor(c); })
-            }, (c: string) => c)
+                .onClick(() => {
+                  this.applyCustomColor(color);
+                })
+            }, (color: string) => color)
           }
-          .width('100%').padding({ top: 4, bottom: 8 })
+          .width('100%')
 
-          Text('色调变体').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).width('100%').padding({ left: 4, top: 4, bottom: 2 })
+          Text('色调变体')
+            .fontFamily(this.appFontFamily)
+            .fontSize(11)
+            .fontColor(lumenPal(this.isDark).ink3)
+            .width('100%')
+            .padding({ top: 10, bottom: 6 })
 
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
-            ForEach(VARIANTS, (v: VariantDef) => {
-              this.VariantCell(v)
-            }, (v: VariantDef) => v.key)
+            ForEach(VARIANTS, (variant: VariantDef) => {
+              this.VariantCell(variant)
+            }, (variant: VariantDef) => variant.key)
           }
-          .width('100%').padding({ top: 4, bottom: 8 })
+          .width('100%')
 
-          Text('更多颜色').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).width('100%').padding({ left: 4, top: 4, bottom: 2 })
+          Text('更多颜色')
+            .fontFamily(this.appFontFamily)
+            .fontSize(11)
+            .fontColor(lumenPal(this.isDark).ink3)
+            .width('100%')
+            .padding({ top: 10, bottom: 6 })
 
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-            ForEach(MORE_COLORS, (c: string) => {
-              Circle().width(32).height(32).fill(c)
-                .stroke(this.previewColor.toUpperCase() === c ? this.primaryColor : (this.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.2)'))
-                .strokeWidth(this.previewColor.toUpperCase() === c ? 3 : 1)
+            ForEach(MORE_COLORS, (color: string) => {
+              Circle()
+                .width(30)
+                .height(30)
+                .fill(color)
+                .stroke(this.previewColor.toUpperCase() === color
+                  ? lumenPal(this.isDark).accent
+                  : (this.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.2)'))
+                .strokeWidth(this.previewColor.toUpperCase() === color ? 3 : 1)
                 .margin(6)
-                .onClick(() => { this.applyCustomColor(c); })
-            }, (c: string) => c)
+                .onClick(() => {
+                  this.applyCustomColor(color);
+                })
+            }, (color: string) => color)
           }
-          .width('100%').padding({ top: 4, bottom: 8 })
+          .width('100%')
 
-          Text('RGB 调节').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).width('100%').padding({ left: 4, top: 4, bottom: 2 })
+          Text('RGB 调节')
+            .fontFamily(this.appFontFamily)
+            .fontSize(11)
+            .fontColor(lumenPal(this.isDark).ink3)
+            .width('100%')
+            .padding({ top: 10, bottom: 2 })
 
-          ForEach(this.getRgbChannels(), (ch: RgbChannel) => {
+          ForEach(this.getRgbChannels(), (channel: RgbChannel) => {
             Row() {
-              Text(ch.label).fontFamily(this.appFontFamily).fontSize(15).fontWeight(FontWeight.Bold).fontColor(ch.color).width(20)
-              Slider({ value: ch.val, min: 0, max: 255, step: 1 })
-                .layoutWeight(1).margin({ left: 6, right: 10 }).height(28)
+              Text(channel.label)
+                .fontFamily(this.appFontFamily)
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(channel.color)
+                .width(20)
+              Slider({ value: channel.val, min: 0, max: 255, step: 1 })
+                .layoutWeight(1)
+                .trackThickness(3)
+                .blockSize({ width: 16, height: 16 })
+                .selectedColor(channel.color)
+                .trackColor(this.isDark ? '#2A3038' : '#E3E7EE')
+                .blockColor('#FFFFFF')
+                .margin({ left: 8, right: 10 })
                 .onChange((value: number, mode: SliderChangeMode) => {
-                  this.updateChannel(ch.label, Math.round(value));
+                  this.updateChannel(channel.label, Math.round(value));
                   if (mode === SliderChangeMode.End) {
-                    void ThemeProvider.getInstance().setCustomColor(this.previewColor);
+                    void this.themeProvider.setCustomColor(this.previewColor);
                   }
                 })
-              Text(ch.val.toString())
-                .fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).width(32).textAlign(TextAlign.End)
+              Text(channel.val.toString())
+                .fontFamily(this.appFontFamily)
+                .fontSize(11.5)
+                .fontColor(lumenPal(this.isDark).ink3)
+                .width(34)
+                .textAlign(TextAlign.End)
             }
-            .width('100%').height(40)
-          }, (ch: RgbChannel) => ch.label)
+            .width('100%')
+            .height(40)
+          }, (channel: RgbChannel) => channel.label)
 
           Row() {
-            Text('色号').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
+            Text('色号')
+              .fontFamily(this.appFontFamily)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(lumenPal(this.isDark).ink)
             Blank()
             TextInput({ text: this.hexInput, placeholder: '#RRGGBB' })
-              .width(150).height(40).fontSize(15).textAlign(TextAlign.Center)
-              .backgroundColor(surfaceVariant(this.isDark)).borderRadius(8)
-              .fontColor(textPrimary(this.isDark))
-              .onChange((v: string) => {
-                this.hexInput = v.trim();
+              .width(150)
+              .height(40)
+              .fontSize(13)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(lumenPal(this.isDark).surface2)
+              .borderRadius(12)
+              .fontColor(lumenPal(this.isDark).ink)
+              .placeholderColor(lumenPal(this.isDark).ink3)
+              .onChange((value: string) => {
+                this.hexInput = value.trim();
                 this.tryApplyHex();
               })
           }
-          .width('100%').height(52)
+          .width('100%')
+          .height(56)
         }
-        .width('100%').padding({ bottom: 16 })
+        .width('100%')
+        .padding({ bottom: 16 })
       }
       .scrollBar(BarState.Off)
       .width('100%')
     }
-    .width('100%').padding(16).backgroundColor(this.bg)
-    .borderRadius({ topLeft: 20, topRight: 20 })
-  }
-
-  getCustomScheme(): ColorTriple {
-    return generateVariantScheme(this.customColor, this.customVariant, this.isDark);
+    .width('100%')
+    .padding(16)
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .borderRadius({ topLeft: 24, topRight: 24 })
   }
 
   getRgbChannels(): RgbChannel[] {
@@ -366,15 +630,17 @@ struct AppThemePage {
   }
 
   applyCustomColor(hex: string): void {
-    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      return;
+    }
     this.previewColor = hex;
     this.hexInput = hex;
     this.rgbFromHex(hex);
-    void ThemeProvider.getInstance().setCustomColor(hex);
+    void this.themeProvider.setCustomColor(hex);
   }
 
   async applyVariant(key: string): Promise<void> {
-    await ThemeProvider.getInstance().setCustomVariant(key);
+    await this.themeProvider.setCustomVariant(key);
   }
 
   tryApplyHex(): void {
@@ -384,7 +650,7 @@ struct AppThemePage {
   }
 
   async clearCustomColor(): Promise<void> {
-    await ThemeProvider.getInstance().setCustomColor('');
+    await this.themeProvider.setCustomColor('');
     this.previewColor = BUILTIN_THEMES[this.selectedIndex].swatch;
     this.hexInput = this.previewColor;
     this.rgbFromHex(this.previewColor);

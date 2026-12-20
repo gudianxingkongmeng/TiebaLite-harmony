@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>浮光 · 全页面</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#EEF2F6;color:#111418;font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:52px 56px 64px;
+  background-image:radial-gradient(40% 24% at 14% 0%,rgba(126,238,215,.46),transparent 72%),radial-gradient(38% 24% at 86% 0%,rgba(154,194,255,.4),transparent 72%)}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid #D8E0E9;padding-bottom:22px;margin-bottom:26px}
+.kicker{font-size:11px;letter-spacing:.16em;color:#77808E;margin-bottom:10px}
+h1{font-size:38px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.02em}
+h1 em{font-style:normal;color:#0E8C7F}
+.desc{font-size:12.5px;color:#5A626E;line-height:1.7;max-width:420px;text-align:right}
+.toggle{display:flex;gap:6px;margin-top:12px;justify-content:flex-end}
+.toggle button{height:30px;padding:0 14px;border-radius:15px;background:rgba(255,255,255,.65);border:1px solid rgba(255,255,255,.8);font-size:11.5px;color:#5A626E;cursor:pointer}
+.toggle button.on{background:#0E8C7F;color:#fff;border-color:#0E8C7F}
+.group{margin-bottom:28px}
+.ghd{display:flex;align-items:baseline;gap:10px;margin-bottom:11px}
+.ghd h2{font-size:15px;margin:0;font-weight:650}
+.ghd span{font-size:10.5px;color:#77808E}
+.grid{display:grid;grid-template-columns:repeat(5,220px);gap:20px 18px}
+.cell .lab{display:flex;justify-content:space-between;font-size:10px;color:#77808E;margin-bottom:6px}
+.cell .lab b{color:#111418;font-weight:600;font-size:10.5px}
+.frame{width:220px;height:489px;border-radius:16px;overflow:hidden;background:#fff;border:1px solid rgba(255,255,255,.8);box-shadow:0 10px 24px rgba(18,34,50,.10)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.611111);transform-origin:0 0}
+.foot{margin-top:26px;border-top:1px solid #D8E0E9;padding-top:14px;font-size:10px;color:#77808E;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><div class="kicker">B / LUMEN · ALL SCREENS</div><h1>浮光 · <em>全页面</em></h1></div>
+  <div><div class="desc">34 页 × 浅色/深色。首页只有一条搜索、一条今日热帖；发现承担全量热帖；设置页族 10 页共用一套行与图标色。</div>
+  <div class="toggle"><button data-t="light" class="on">浅色</button><button data-t="dark">深色</button></div></div>
+</div>
+<div id="groups"></div>
+<div class="foot"><span>B / LUMEN · TiebaLite 04</span><span>单屏原图在 shots/ · 可切浅色/深色</span></div>
+<script>
+const groups = [
+  ['主框架', 'home,discover,notifications,me'],
+  ['阅读与回复', 'detail,subposts,replysheet,replypage'],
+  ['创作', 'newthread'],
+  ['吧与用户', 'bar,user,follows'],
+  ['发现与搜索', 'search,search-empty'],
+  ['设置页族', 'settings,settings-ui,settings-font,settings-habit,settings-privacy,settings-block,settings-account,settings-checkin,settings-theme,settings-about'],
+  ['内容库', 'favorites,history'],
+  ['账户与媒介', 'login,weblogin,imageview,videoview'],
+  ['状态', 'state-loading,state-empty,state-error,state-logout']
+];
+const labels = {
+  home:'首页', discover:'发现', notifications:'通知', me:'我的',
+  detail:'帖子详情', subposts:'楼中楼', replysheet:'回复面板', replypage:'回复页', newthread:'发帖',
+  bar:'吧页', user:'个人主页', follows:'关注/粉丝', search:'搜索', 'search-empty':'搜索空态',
+  settings:'设置总览', 'settings-ui':'界面设置', 'settings-font':'字体设置', 'settings-habit':'习惯设置',
+  'settings-privacy':'隐私设置', 'settings-block':'屏蔽管理', 'settings-account':'账号管理',
+  'settings-checkin':'签到设置', 'settings-theme':'主题与颜色', 'settings-about':'关于',
+  favorites:'收藏', history:'历史', login:'登录', weblogin:'网页登录', imageview:'全屏图片', videoview:'全屏视频',
+  'state-loading':'加载中', 'state-empty':'空态', 'state-error':'错误态', 'state-logout':'未登录'
+};
+let theme = new URLSearchParams(location.search).get('t') === 'dark' ? 'dark' : 'light';
+const groupsEl = document.getElementById('groups');
+function render() {
+  groupsEl.innerHTML = groups.map(([name, list]) => {
+    const pages = list.split(',');
+    return `<section class="group"><div class="ghd"><h2>${name}</h2><span>${pages.length} 屏</span></div><div class="grid">${pages.map(p => `
+      <div class="cell"><div class="lab"><b>${labels[p] || p}</b><span>${p}</span></div>
+      <div class="frame"><iframe data-s="${p}" src="screen.html?s=${p}&t=${theme}"></iframe></div></div>`).join('')}</div></section>`;
+  }).join('');
+  document.querySelectorAll('.toggle button').forEach(b => b.classList.toggle('on', b.dataset.t === theme));
+}
+document.querySelectorAll('.toggle button').forEach(b => b.onclick = () => { theme = b.dataset.t; render(); });
+render();
+</script>
+</body>
+</html>

@@ -1,5 +1,4 @@
 ﻿import HarmonyRing from './HarmonyRing';
-import GearCycle from './GearCycle';
 import hilog from '@ohos.hilog';
 
 const LOG_DOMAIN: number = 0x0001;
@@ -7,7 +6,6 @@ const LOG_TAG: string = 'TBL-PTR';
 
 @Component
 export default struct PullToRefresh {
-  @StorageLink('refreshStyle') refreshStyle: number = 0;
   @Prop reduceEffects: boolean = false;
   @Prop gearSize: number = 48;
   @Prop iconTopOffset: number = 0;
@@ -29,8 +27,8 @@ export default struct PullToRefresh {
   private static readonly REFRESH_TIMEOUT_MS: number = 5000;
 
   private onPullOffsetChange(): void {
-    hilog.info(LOG_DOMAIN, LOG_TAG, 'pullOffset=%{public}d refreshStyle=%{public}d pullRefreshing=%{public}s',
-      Math.round(this.pullOffset), this.refreshStyle, this.pullRefreshing);
+    hilog.info(LOG_DOMAIN, LOG_TAG, 'pullOffset=%{public}d pullRefreshing=%{public}s',
+      Math.round(this.pullOffset), this.pullRefreshing);
   }
 
   private onIsRefreshingChange(): void {
@@ -67,7 +65,7 @@ export default struct PullToRefresh {
   }
 
   aboutToAppear(): void {
-    hilog.info(LOG_DOMAIN, LOG_TAG, 'appear refreshStyle=%{public}d gearSize=%{public}d', this.refreshStyle, this.gearSize);
+    hilog.info(LOG_DOMAIN, LOG_TAG, 'appear gearSize=%{public}d', this.gearSize);
     this.clearRefreshTimeout();
   }
 
@@ -133,35 +131,25 @@ export default struct PullToRefresh {
         this.content()
       }
       .width('100%').height('100%')
-      .translate({ y: this.refreshStyle === 1 ? this.pullOffset : 0 })
+      .translate({ y: this.pullOffset })
 
       if (this.pullOffset > 0 || this.pullRefreshing) {
         Column() {
-          if (this.refreshStyle === 1) {
-            HarmonyRing({
-              gearSize: this.gearSize,
-              color: this.color,
-              containerColor: this.containerColor,
-              progress: this.pullRefreshing ? 1 : this.pullOffset / 70,
-              refreshing: this.pullRefreshing || this.pullOffset > 0
-            })
-          } else {
-            GearCycle({
-              gearSize: this.gearSize,
-              color: this.color,
-              containerColor: this.containerColor,
-              progress: this.pullRefreshing ? 1 : this.pullOffset / 70,
-              refreshing: this.pullRefreshing
-            })
-          }
+          HarmonyRing({
+            gearSize: this.gearSize,
+            color: this.color,
+            containerColor: this.containerColor,
+            progress: this.pullRefreshing ? 1 : this.pullOffset / 70,
+            refreshing: this.pullRefreshing || this.pullOffset > 0
+          })
         }
         .width('100%')
         .position({
           top: -20,
           left: 0, right: 0
         })
-        .translate({ y: this.refreshStyle === 1 ? this.iconTopOffset + 30 : Math.min(PullToRefresh.MAX_PULL, this.pullOffset * 1.4) })
-        .opacity(this.refreshStyle === 1 ? Math.min(1, this.pullOffset / 30) : Math.min(1, this.pullOffset / 40))
+        .translate({ y: this.iconTopOffset + 30 })
+        .opacity(Math.min(1, this.pullOffset / 30))
         .zIndex(10)
       }
     }

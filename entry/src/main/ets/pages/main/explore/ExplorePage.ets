@@ -1,3 +1,6 @@
+import { LumenType, lumenType } from '../../../core/theme/LumenType';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../../core/theme/HdsTheme';
 import router from '@ohos.router';
 import common from '@ohos.app.ability.common';
 import window from '@ohos.window';
@@ -8,7 +11,12 @@ import AccountManager from '../../../core/auth/AccountManager';
 import ExploreRepository from '../../../core/repository/ExploreRepository';
 import HotTopicRepository from '../../../core/repository/HotTopicRepository';
 import SearchRepository from '../../../core/repository/SearchRepository';
-import ThreadCard from '../../../components/ThreadCard';
+import { TiebaApi } from '../../../core/api/TiebaApi';
+import { lumenPalette, LumenPalette } from '../../../components/lumen/LumenPalette';
+import { LumenSearchBar } from '../../../components/lumen/LumenSearchBar';
+import { LumenSectionHeader } from '../../../components/lumen/LumenSectionHeader';
+import { LumenThreadCard } from '../../../components/lumen/LumenThreadCard';
+import { LumenStateBoard } from '../../../components/lumen/LumenStateBoard';
 import LoadingState from '../../../components/LoadingState';
 import ErrorState from '../../../components/ErrorState';
 import GearLoading from '../../../components/GearLoading';
@@ -20,8 +28,7 @@ import PreferencesManager from '../../../core/storage/PreferencesManager';
 import { Dict } from '../../../core/types/Dict';
 import { GripDetector } from '../../../core/utils/GripDetector';
 import { FabPositionManager, FabOffset } from '../../../core/utils/FabPositionManager';
-import { getStr, getNum, getStrObj, darkenColor, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, onPrimaryContainer, glassTintSurface, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur, glassSearchSurface } from '../../../core/utils/DataHelper';
-import { decideHeaderAction, HEADER_COLLAPSE_ANIM, HEADER_EXPAND_ANIM } from '../../../core/utils/ScrollHeaderHelper';
+import { getStr, getNum, getStrObj, followedForumLevel, darkenColor, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, onPrimaryContainer, glassTintSurface, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBackdropBlur, glassSearchSurface } from '../../../core/utils/DataHelper';
 
 const CACHE_TTL = 30 * 60 * 1000;
 
@@ -63,7 +70,7 @@ export default struct ExplorePage {
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @StorageLink('searchBoxRound') searchBoxRound: number = 100;
   @StorageProp('hideOnScroll') hideOnScroll: boolean = true;
-  @State bgColor: string = pageBg(AppStorage.Get<boolean>('isDarkTheme') ?? false);
+  @State bgColor: string = '#F3F5F8';
   @State topInset: number = 24;
   @State refreshBanner: string = '';
   @State refreshBannerOpacity: number = 0;
@@ -102,7 +109,7 @@ export default struct ExplorePage {
   @State indicatorWidth: number = 20;
   @State tabTextWidths: number[] = [];
   @State tabBarWidth: number = 0;
-  @State fabVisible: boolean = false;
+  @State fabVisible: boolean = true;
   @State fabLeft: boolean = false;
   @StorageLink('fabPositionResetTick') @Watch('onFabResetTick') fabResetTick: number = 0;
   @State fabDx: number = 0;
@@ -116,14 +123,21 @@ export default struct ExplorePage {
   @State showFabMenu: boolean = false;
   private fabTimer: number = -1;
   @State showHotTabMenu: boolean = false;
-  @State searchBarVisible: boolean = true;
+  /** tab 行（关注 / 推荐 / 热门 + 搜索 + ⋮）是否显示：上滑累计 40vp 收起，下拉累计 8vp 或回顶展开 */
+  @State tabsVisible: boolean = true;
+  /** 顶栏模糊：仅上滑时开启，下拉/回到顶部关闭 */
+  @State navBlurOn: boolean = false;
   private lastScrollYByTab: number[] = [0, 0, 0];
+  /** tab 行方向判断用的同方向累计位移（vp），每个 tab 各一份 */
+  private _tabScrollAcc: number[] = [0, 0, 0];
+  /** tab 行上次切换时间戳：切换后短暂忽略回弹 delta，避免来回抖 */
+  private _tabToggleTs: number = 0;
   private scrollers: Scroller[] = [new Scroller(), new Scroller(), new Scroller()];
   private screenWidth: number = 0;
   private screenHeight: number = 0;
 
   onColorChanged(): void {
-    this.bgColor = pageBg(this.isDark);
+    this.bgColor = this.isDark ? '#070809' : '#F3F5F8';
   }
 
   onActiveChanged(): void {
@@ -139,6 +153,7 @@ export default struct ExplorePage {
   private defaultHotTabConfig: string[] = ['体育', '数码', '游戏', '小说'];
   @State hotTabConfig: string[] = [];
   private repo: ExploreRepository = ExploreRepository.getInstance();
+  private api = TiebaApi.getInstance();
   private topicRepo: HotTopicRepository = HotTopicRepository.getInstance();
   private searchRepo: SearchRepository = SearchRepository.getInstance();
 
@@ -231,6 +246,7 @@ export default struct ExplorePage {
 
       if (recomResult) {
         this.recommendedThreads = this.extractThreads(recomResult);
+        this.enrichImages(this.recommendedThreads);
         console.info('TiebaLite: recommended result keys=' + Object.keys(recomResult).join(',') + ' threads=' + this.recommendedThreads.length);
       }
       if (followResult) {
@@ -378,6 +394,8 @@ export default struct ExplorePage {
     animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => {
       this.selectedTab = index;
       this.tabProgress = index;
+      this.tabsVisible = true;
+      this._tabScrollAcc[index] = 0;
       this.updateIndicatorOffset();
     });
     if (index === 0 && this.followingThreads.length === 0) {
@@ -396,6 +414,9 @@ export default struct ExplorePage {
     if (this.selectedTab === index) return;
     this.resetFabScrollState();
     this.selectedTab = index;
+    this.tabsVisible = true;
+    this._tabScrollAcc[index] = 0;
+    this.lastScrollYByTab[index] = this.scrollers[index].currentOffset().yOffset;
     if (index === 0 && this.followingThreads.length === 0) {
       this.followingPage = 1;
       this.followingHasMore = true;
@@ -491,7 +512,10 @@ export default struct ExplorePage {
     this.error = '';
     try {
       const data: Dict | null = await this.loadPersonalizedWithFallback(1);
-      if (data) this.recommendedThreads = this.extractThreads(data);
+      if (data) {
+        this.recommendedThreads = this.extractThreads(data);
+        this.enrichImages(this.recommendedThreads);
+      }
       console.info('TiebaLite: recommendedTab loaded threads=' + this.recommendedThreads.length);
       this.saveToCache();
     } catch (e) {
@@ -705,19 +729,10 @@ export default struct ExplorePage {
     const y = this.scrollers[scrollIdx].currentOffset().yOffset;
     const delta = y - this.lastScrollYByTab[scrollIdx];
     this.lastScrollYByTab[scrollIdx] = y;
-    // 顶栏收起/展开：统一走 ScrollHeaderHelper 的阈值与动画
-    if (this.hideOnScroll) {
-      const action = decideHeaderAction(delta, !this.searchBarVisible);
-      if (action === 'collapse' && this.searchBarVisible) {
-        animateTo(HEADER_COLLAPSE_ANIM, () => {
-          this.searchBarVisible = false;
-        });
-      } else if (action === 'expand' && !this.searchBarVisible) {
-        animateTo(HEADER_EXPAND_ANIM, () => {
-          this.searchBarVisible = true;
-        });
-      }
-    }
+    const wantBlur = y > 2 && delta > 0;
+    if (wantBlur !== this.navBlurOn) { this.navBlurOn = wantBlur; }
+    // tab 行随滚动显隐：上滑收起、下拉 / 回顶展开（与首页问候区、帖子页胶囊同一套规则）
+    this.onTabRowScroll(y, delta, scrollIdx);
     if (delta > 5) {
       if (this.fabVisible) {
         animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => {
@@ -732,6 +747,49 @@ export default struct ExplorePage {
         });
       }
     }
+  }
+
+  /**
+   * tab 行（关注 / 推荐 / 热门 + 搜索 + ⋮）随滚动显隐：
+   * 上滑（offset 增大）累计 > 40vp 收起；下拉（offset 减小）累计 < -8vp 或回顶（y <= 4）展开。
+   * 收起后行高归 0 + clip，内容随之上移，不在顶部留空；关闭「上滑隐藏顶栏」时保持展开。
+   */
+  private onTabRowScroll(y: number, delta: number, idx: number): void {
+    if (!this.hideOnScroll) {
+      this._tabScrollAcc[idx] = 0;
+      if (!this.tabsVisible) {
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+      }
+      return;
+    }
+    // 回顶：不看方向立即展开，避免顶部留一条空白
+    if (y <= 4) {
+      this._tabScrollAcc[idx] = 0;
+      if (!this.tabsVisible) {
+        this._tabToggleTs = Date.now();
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+      }
+      return;
+    }
+    // 程序化跳转 / 刚切换过：行高变化会让 offset 回弹成假方向，先跳过
+    if (Math.abs(delta) > 200 || Date.now() - this._tabToggleTs < 240) {
+      this._tabScrollAcc[idx] = 0;
+      return;
+    }
+    let acc = this._tabScrollAcc[idx];
+    // 方向反转先把累计位移清零，避免来回滑时正负抵消迟迟不触发
+    if ((delta > 0 && acc < 0) || (delta < 0 && acc > 0)) acc = 0;
+    acc += delta;
+    if (acc > 40 && this.tabsVisible) {
+      acc = 0;
+      this._tabToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = false; });
+    } else if (acc < -8 && !this.tabsVisible) {
+      acc = 0;
+      this._tabToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.tabsVisible = true; });
+    }
+    this._tabScrollAcc[idx] = acc;
   }
 
   private resetFabScrollState(): void {
@@ -788,49 +846,51 @@ export default struct ExplorePage {
   exploreTabContent(tab: number) {
     Scroll(this.scrollers[tab]) {
       Column() {
-        Blank().height(90 + this.topInset)
+        Blank().height(this.topInset + 6 + 52)
+
         if (tab === 0) {
           if (this.loading && !this.refreshing) {
             LoadingState({ message: '加载中...' })
           } else if (this.error.length > 0 && !this.refreshing) {
             ErrorState({ message: this.error, onRetryAction: (): void => this.switchTab(this.selectedTab) })
-          } else if (!AccountManager.getInstance().isLoggedIn()) {
-            Text('请先登录').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 })
-              .onClick(() => { NavigationHelper.navigate('pages/login/LoginPage'); })
-          } else if (this.followingThreads.length === 0) {
-            Text('暂无关注内容\n关注用户后这里会显示帖子').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 })
-          } else {
-            ForEach(this.followingThreads, (thread: Dict, idx: number) => {
-              ThreadCard({
-                thread: thread,
-                onCardClick: (): void => {
-                  NavigationHelper.navigate('pages/thread/ThreadPage', {
-                    threadId: getStr(thread, 'id', 'tid', 'threadId', 'thread_id'),
-                    forumId: getStr(thread, 'forumId', 'forum_id'),
-                    forumName: this.getForumName(thread)
-                  });
-                },
-                onLikeClick: (liked: boolean): void => {
-                  const tid = getStr(thread, 'id', 'tid', 'threadId', 'thread_id');
-                  if (tid) {
-                    const repo = PbPageRepository.getInstance();
-                    if (liked) repo.likePost(Number(tid), 0).catch(() => {});
-                    else repo.dislikePost(Number(tid), 0).catch(() => {});
-                  }
-                }
-              }).margin({ left: 12, right: 12, top: 6, bottom: 6 })
+          } else if (!AccountManager.getInstance().isLoggedIn() && this.followingThreads.length === 0) {
+            LumenStateBoard({
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily,
+              iconRes: $r('app.media.ic_person'),
+              title: '登录后才有「关注」',
+              desc: '登录后这里按时间显示你关注的人与吧的帖子。',
+              actionText: '去登录',
+              secondaryText: '先看推荐',
+              onAction: (): void => { NavigationHelper.navigate('pages/login/LoginPage'); },
+              onSecondaryAction: (): void => { this.switchTab(1); }
             })
-            if (this.followingHasMore) {
-              Row() {
-                if (this.loadingMore && this.reduceEffects) {
-                  GearLoading({ gearSize: 24, color: darkenColor(this.primaryColor, 0.2), text: '加载更多...' })
-                } else if (this.loadingMore) {
-                } else {
-                  Text('加载更多').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor('#4477E0').width('100%').textAlign(TextAlign.Center).padding(16).onClick(() => { void this.loadMore(); })
-                }
-              }
-              .width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 16 })
-            }
+          } else if (this.followingThreads.length === 0) {
+            LumenStateBoard({
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily,
+              iconRes: $r('app.media.ic_notifications'),
+              title: '关注的人还没发新帖',
+              desc: '去推荐里逛逛，关注几个吧或吧友，这里就会热闹起来。',
+              actionText: '去推荐看看',
+              onAction: (): void => { this.switchTab(1); }
+            })
+          } else {
+            this.TopicRail()
+            LumenSectionHeader({
+              title: '关注的新帖',
+              subtitle: '按时间',
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily
+            })
+            .margin({ top: 8 })
+            ForEach(this.followingThreads, (thread: Dict) => {
+              this.ExploreCard(thread, -1)
+            }, (thread: Dict) => getStr(thread, 'id', 'tid', 'threadId', 'thread_id'))
+            this.ExploreLoadMore(this.followingHasMore)
           }
         } else if (tab === 1) {
           if (this.loading && !this.refreshing) {
@@ -838,34 +898,43 @@ export default struct ExplorePage {
           } else if (this.error.length > 0 && !this.refreshing) {
             ErrorState({ message: this.error, onRetryAction: (): void => this.switchTab(this.selectedTab) })
           } else if (this.recommendedThreads.length > 0) {
-            // 有内容就直接展示。未登录时个性化推荐接口同样能返回内容，
-            // 登录提示排在前面会把已取到的帖子挡掉（表现为「不显示，下拉刷新才有」）。
-            ForEach(this.recommendedThreads, (thread: Dict, idx: number) => {
-              ThreadCard({
-                thread: thread,
-                onCardClick: (): void => {
-                  NavigationHelper.navigate('pages/thread/ThreadPage', {
-                    threadId: getStr(thread, 'id', 'tid', 'threadId', 'thread_id'),
-                    forumId: getStr(thread, 'forumId', 'forum_id'),
-                    forumName: this.getForumName(thread)
-                  });
-                },
-                onLikeClick: (liked: boolean): void => {
-                  const tid = getStr(thread, 'id', 'tid', 'threadId', 'thread_id');
-                  if (tid) {
-                    const repo = PbPageRepository.getInstance();
-                    if (liked) repo.likePost(Number(tid), 0).catch(() => {});
-                    else repo.dislikePost(Number(tid), 0).catch(() => {});
-                  }
-                }
-              }).margin({ left: 12, right: 12, top: 6, bottom: 6 })
+            this.TopicRail()
+            LumenSectionHeader({
+              title: '吧友推荐',
+              subtitle: '按兴趣',
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily
             })
+            .margin({ top: 8 })
+            ForEach(this.recommendedThreads, (thread: Dict) => {
+              this.ExploreCard(thread, -1)
+            }, (thread: Dict) => getStr(thread, 'id', 'tid', 'threadId', 'thread_id'))
+            this.ExploreLoadMore(this.recommendedHasMore)
           } else if (!AccountManager.getInstance().isLoggedIn()) {
-            // 确实没取到内容时的登录引导
-            Text('请先登录\n登录后即可获取个性化推荐').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 })
-              .onClick(() => { NavigationHelper.navigate('pages/login/LoginPage'); })
+            LumenStateBoard({
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily,
+              iconRes: $r('app.media.ic_explore'),
+              title: '登录后推荐更懂你',
+              desc: '登录后按你的兴趣推荐吧和帖子；不登录也能先看热门。',
+              actionText: '去登录',
+              secondaryText: '先看热门',
+              onAction: (): void => { NavigationHelper.navigate('pages/login/LoginPage'); },
+              onSecondaryAction: (): void => { this.switchTab(2); }
+            })
           } else {
-            Text('暂无推荐内容\n试试切换到其他标签页').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 80 })
+            LumenStateBoard({
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily,
+              iconRes: $r('app.media.ic_explore'),
+              title: '暂无推荐内容',
+              desc: '下拉刷新，或先去热门看看全站正在聊什么。',
+              actionText: '去看热门',
+              onAction: (): void => { this.switchTab(2); }
+            })
           }
         } else {
           if (this.loading && !this.refreshing) {
@@ -873,197 +942,328 @@ export default struct ExplorePage {
           } else if (this.error.length > 0 && !this.refreshing) {
             ErrorState({ message: this.error, onRetryAction: (): void => this.switchTab(this.selectedTab) })
           } else {
+            this.HotTabRail()
             if (this.hotTopics.length > 0) {
-              Column() {
-                Row() {
-                  Row() {
-                    Image($r('app.media.ic_hot')).width(Math.round(16 * this.fontScale)).height(Math.round(16 * this.fontScale)).fillColor('#FF6B35')
-                    Text('热门话题').fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 6 })
-                  }
-                  .padding({ left: 10, right: 10, top: 4, bottom: 4 }).backgroundColor('#FFF0E8').borderRadius(4)
-                  Blank()
-                }
-                .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 4 })
-
-                Column() {
-                  ForEach(this.chunkTopics(this.hotTopics.slice(0, 6)), (pair: Dict[], rowIdx: number) => {
-                    Row() {
-                      ForEach(pair, (topic: Dict, colIdx: number) => {
-                        this.TopicItem(topic, rowIdx * 2 + colIdx)
-                      })
-                    }
-                    .width('100%').height(44).padding({ left: 16, right: 16 })
-                  })
-                  Row() {
-                    if (this.hotTopics.length > 6) {
-                      this.TopicItem(this.hotTopics[6], 6)
-                    } else {
-                      Row().layoutWeight(1).height(36)
-                    }
-                    Row() {
-                      Text('查看更多话题 >>').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textAccent(this.primaryColor, this.isDark)).fontWeight(FontWeight.Medium)
-                    }
-                    .layoutWeight(1).height(36).justifyContent(FlexAlign.Center)
-                    .onClick(() => { NavigationHelper.navigate('pages/hottopic/HotTopicListPage'); })
-                  }
-                  .width('100%').height(44).padding({ left: 16, right: 16 })
-                }
-                .width('100%').backgroundColor(this.bgColor)
-              }
-              .width('100%').margin({ bottom: 4 })
-
-              Divider().height(9).color(blendWithBg(this.primaryColor, 0.06, this.isDark, '#1E1E1E')).width('100%')
+              this.TopicRail()
             }
-
-            if (this.hotTabs.length > 0) {
-              Row() {
-                Scroll() {
-                  Row() {
-                    ForEach(this.hotTabs, (tab: Dict, idx: number) => {
-                      Text(getStr(tab, 'tabName', 'name') || 'Hot')
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale))
-                        .fontColor(this.selectedHotTabIndex === idx ? '#FFFFFF' : textAccent(this.primaryColor, this.isDark))
-                        .height(32)
-                        .lineHeight(32)
-                        .halfLeading(true)
-                        .textAlign(TextAlign.Center)
-                        .padding({ left: 14, right: 14 })
-                        .backgroundColor(this.selectedHotTabIndex === idx ? textAccent(this.primaryColor, this.isDark) : '#EEF2FF')
-                        .borderRadius(16).margin({ right: 8 })
-                        .onClick(() => { this.switchHotTab(idx); })
-                    })
-                  }
-                  .padding({ left: 16, right: 8, top: 6, bottom: 6 })
-                }
-                .scrollBar(BarState.Off)
-                .scrollable(ScrollDirection.Horizontal).layoutWeight(1).height(44)
-                Column() {
-                  Image($r('app.media.ic_add')).width(18).height(18).fillColor(textAccent(this.primaryColor, this.isDark))
-                }
-                .width(32).height(44).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-                .onClick(() => { this.showHotTabMenu = true; })
-              }
-              .width('100%').height(44).backgroundColor(blendWithBg(this.primaryColor, 0.08, this.isDark, '#1E1E1E'))
-            }
-
+            LumenSectionHeader({
+              title: '全站热帖',
+              subtitle: this.getHotTabSubtitle(),
+              isDark: this.isDark,
+              fontScale: this.fontScale,
+              fontFamily: this.appFontFamily
+            })
+            .margin({ top: 8 })
             if (this.hotThreads.length === 0) {
-              Text('暂无热门内容').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).width('100%').textAlign(TextAlign.Center).margin({ top: 40 })
+              LumenStateBoard({
+                isDark: this.isDark,
+                fontScale: this.fontScale,
+                fontFamily: this.appFontFamily,
+                iconRes: $r('app.media.ic_hot'),
+                title: '这个榜单暂时没有内容',
+                desc: '换个榜单，或稍后下拉刷新。',
+                actionText: '换总榜',
+                onAction: (): void => { this.loadHotTab(0); }
+              })
             } else {
               ForEach(this.hotThreads, (thread: Dict, idx: number) => {
-                ThreadCard({
-                  thread: thread,
-                  hotRank: idx,
-                  onCardClick: (): void => {
-                    NavigationHelper.navigate('pages/thread/ThreadPage', {
-                      threadId: getStr(thread, 'id', 'tid', 'threadId', 'thread_id'),
-                      forumId: getStr(thread, 'forumId', 'forum_id'),
-                      forumName: this.getForumName(thread)
-                    });
-                  },
-                  onLikeClick: (liked: boolean): void => {
-                    const tid = getStr(thread, 'id', 'tid', 'threadId', 'thread_id');
-                    if (tid) {
-                      const repo = PbPageRepository.getInstance();
-                      if (liked) repo.likePost(Number(tid), 0).catch(() => {});
-                      else repo.dislikePost(Number(tid), 0).catch(() => {});
-                    }
-                  }
-                }).margin({ left: 12, right: 12, top: 6, bottom: 6 })
-              })
+                this.ExploreCard(thread, idx)
+              }, (thread: Dict) => getStr(thread, 'id', 'tid', 'threadId', 'thread_id'))
+              this.ExploreLoadMore(this.hotHasMore)
             }
           }
         }
+
+        Blank().height(88)
       }
-      .width('100%').padding({ bottom: 66 })
+      .width('100%')
     }
     .scrollBar(BarState.Off)
     .width('100%').layoutWeight(1)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .backgroundColor(this.bgColor)
+    .backgroundColor(this.pal().bg)
     .edgeEffect(EdgeEffect.None)
     .onReachEnd(() => {
       if (tab === 0) {
-        if (this.followingHasMore && !this.loading && !this.refreshing && !this.loadingMore) { this.loadMore(); }
+        if (this.followingHasMore && !this.loading && !this.refreshing && !this.loadingMore) { void this.loadMore(); }
       } else if (tab === 1) {
-        if (this.recommendedHasMore && !this.loading && !this.refreshing && !this.loadingMore) { this.recommendedPage++; this.loadMore(); }
+        if (this.recommendedHasMore && !this.loading && !this.refreshing && !this.loadingMore) {
+          this.recommendedPage++;
+          void this.loadMore();
+        }
       } else {
         if (this.hotHasMore && !this.loading && !this.refreshing && !this.loadingMore) {
           if (this.selectedHotTabIndex > 0) { this.hotTabPage++; } else { this.hotPage++; }
-          this.loadMore();
+          void this.loadMore();
         }
       }
     })
     .onDidScroll(() => { this.onTabScroll(tab); })
   }
 
+  @Builder
+  ExploreCard(thread: Dict, rank: number) {
+    LumenThreadCard({
+      thread: thread,
+      isDark: this.isDark,
+      fontScale: this.fontScale,
+      fontFamily: this.appFontFamily,
+      forumLevel: followedForumLevel(this.getForumId(thread), this.getForumName(thread)),
+      hotRank: rank,
+      onCardClick: (): void => {
+        NavigationHelper.navigate('pages/thread/ThreadPage', {
+          threadId: getStr(thread, 'id', 'tid', 'threadId', 'thread_id'),
+          forumId: getStr(thread, 'forumId', 'forum_id'),
+          forumName: this.getForumName(thread)
+        });
+      },
+      onForumClick: (): void => {
+        NavigationHelper.navigate('pages/forum/ForumPage', {
+          forumName: this.getForumName(thread),
+          forumId: this.getForumId(thread)
+        });
+      },
+      onLikeClick: (liked: boolean): void => {
+        const tid = getStr(thread, 'id', 'tid', 'threadId', 'thread_id');
+        if (tid) {
+          const repo = PbPageRepository.getInstance();
+          if (liked) repo.likePost(Number(tid), 0).catch(() => {});
+          else repo.dislikePost(Number(tid), 0).catch(() => {});
+        }
+      }
+    })
+    .margin({ left: 16, right: 16, bottom: 14 })
+  }
+
+  @Builder
+  ExploreLoadMore(hasMore: boolean) {
+    Row() {
+      if (this.loadingMore) {
+        Text('加载中...')
+          .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+          .fontColor(this.pal().ink3)
+      } else if (hasMore) {
+        Text('加载更多')
+          .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+          .fontColor(this.pal().accentInk)
+          .onClick(() => { this.loadMoreFromButton(); })
+      } else {
+        Text('没有更多了')
+          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+          .fontColor(this.pal().ink3)
+      }
+    }
+    .width('100%').height(56)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  TopicRail() {
+    if (this.hotTopics.length > 0) {
+      Column() {
+        LumenSectionHeader({
+          title: '正在热议',
+          actionText: '更多',
+          isDark: this.isDark,
+          fontScale: this.fontScale,
+          fontFamily: this.appFontFamily,
+          onAction: (): void => { NavigationHelper.navigate('pages/hottopic/HotTopicListPage'); }
+        })
+        .margin({ top: 8 })
+
+        Scroll() {
+          Row({ space: 10 }) {
+            ForEach(this.hotTopics.slice(0, 8), (topic: Dict, idx: number) => {
+              Column() {
+                Text(this.getTopicTitle(topic))
+                  .fontFamily(this.appFontFamily)
+                  .fontSize(this.ty().title)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.pal().ink)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%')
+                Text(this.getTopicCount(topic) + ' 帖')
+                  .fontFamily(this.appFontFamily)
+                  .fontSize(this.ty().caption)
+                  .fontColor(this.pal().ink2)
+                  .width('100%')
+                  .margin({ top: 6 })
+              }
+              .width(136).height(92)
+              .padding(12)
+              .borderRadius(18)
+              .backgroundColor(this.topicTint(idx))
+              .alignItems(HorizontalAlign.Start)
+              .justifyContent(FlexAlign.SpaceBetween)
+              .onClick(() => {
+                NavigationHelper.navigate('pages/hottopic/TopicDetailPage', {
+                  topicId: getStr(topic, 'topicId', 'topic_id', 'id'),
+                  topicName: this.getTopicName(topic)
+                });
+              })
+            })
+          }
+          .padding({ left: 16, right: 16 })
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%').height(104)
+      }
+      .width('100%')
+      .margin({ bottom: 6 })
+    }
+  }
+
+  @Builder
+  HotTabRail() {
+    Row() {
+      Scroll() {
+        Row({ space: 8 }) {
+          ForEach(this.hotTabs, (tab: Dict, idx: number) => {
+            Text(getStr(tab, 'tabName', 'name') || 'Hot')
+              .fontFamily(this.appFontFamily)
+              .fontSize(this.ty().title)
+              .fontWeight(this.selectedHotTabIndex === idx ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.selectedHotTabIndex === idx ? this.onAccent() : this.pal().ink2)
+              .height(32)
+              .lineHeight(32)
+              .halfLeading(true)
+              .textAlign(TextAlign.Center)
+              .padding({ left: 14, right: 14 })
+              .backgroundColor(this.selectedHotTabIndex === idx ? this.pal().accent : this.pal().surface2)
+              .borderRadius(16)
+              .onClick(() => { this.switchHotTab(idx); })
+          })
+        }
+        .padding({ left: 16, right: 8, top: 6, bottom: 6 })
+      }
+      .scrollBar(BarState.Off)
+      .scrollable(ScrollDirection.Horizontal)
+      .layoutWeight(1).height(44)
+
+      Stack() {
+        Image($r('app.media.ic_add'))
+          .width(17).height(17)
+          .fillColor(this.pal().ink2)
+      }
+      .width(32).height(32)
+      .borderRadius(16)
+      .backgroundColor(this.pal().surface2)
+      .margin({ left: 4, right: 14 })
+      .onClick(() => { this.showHotTabMenu = true; })
+    }
+    .width('100%').height(48)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  ExploreHeader() {
+    Column() {
+      Row({ space: 26 }) {
+        ForEach(this.tabNames, (name: string, index: number) => {
+          Column() {
+            Text(name)
+              .fontFamily(this.appFontFamily)
+              .fontSize(this.ty().h2)
+              .fontWeight(this.selectedTab === index ? FontWeight.Bold : FontWeight.Medium)
+              .fontColor(this.selectedTab === index ? this.pal().accentInk : this.pal().ink2)
+              .padding({ bottom: 8 })
+            Column()
+              .width(this.selectedTab === index ? 20 : 0)
+              .height(3)
+              .borderRadius(2)
+              .backgroundColor(this.pal().accent)
+          }
+          .justifyContent(FlexAlign.End)
+          .height(42)
+          .onClick(() => { this.switchTab(index); })
+        })
+        Blank()
+        // 放大镜：进搜索；右侧三点：热门话题 / 找吧
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.ic_search')).width(17).height(17).fillColor(this.pal().ink2)
+        }
+        .width(32).height(32)
+        .onClick(() => { NavigationHelper.navigate('pages/search/SearchPage'); })
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.ic_more_vert')).width(17).height(17).fillColor(this.pal().ink2)
+        }
+        .width(32).height(32)
+        .margin({ left: 2 })
+        .bindMenu([
+          { value: '热门话题', action: (): void => { NavigationHelper.navigate('pages/hottopic/HotTopicListPage'); } },
+          { value: '分类找吧', action: (): void => { NavigationHelper.navigate('pages/forum/ForumCategoryPage'); } }
+        ])
+      }
+      .width('100%').height(this.tabsVisible ? 44 : 0)
+      .clip(true)
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding({ top: this.topInset + 6 })
+    .position({ x: 0, y: 0 })
+    .zIndex(2)
+    // 收起后整行透明 + 不参与点击，浮层下移交给正文，避免挡住内容
+    .opacity(this.tabsVisible ? 1 : 0)
+    .hitTestBehavior(this.tabsVisible ? HitTestMode.Default : HitTestMode.None)
+  }
+
+  private pal(): LumenPalette {
+    return lumenPalette(this.isDark);
+  }
+
+  private ty(): LumenType {
+    return lumenType(this.fontScale);
+  }
+
+  private onAccent(): string {
+    return this.isDark ? '#06231F' : '#FFFFFF';
+  }
+
+  private topicTint(index: number): string {
+    const tints: string[] = ['#DCF5EF', '#FDE7E4', '#E4ECFB', '#FBF0DC', '#EFE9FB'];
+    return tints[Math.abs(index) % tints.length];
+  }
+
+  private getHotTabSubtitle(): string {
+    return this.hotTopics.length > 0 ? (this.hotTopics.length + ' 个话题') : '实时热点';
+  }
+
+  private getTopicTitle(topic: Dict): string {
+    const t = getStr(topic, 'topic_name', 'topicName', 'title', 'name');
+    return t.length > 0 ? t : '话题';
+  }
+
+  private getTopicCount(topic: Dict): string {
+    const n = getNum(topic, 'discuss_num', 'discussNum', 'thread_num', 'post_num', 'count');
+    if (n >= 10000) return (Math.round(n / 1000) / 10) + 'w';
+    return String(n);
+  }
+
+  private loadMoreFromButton(): void {
+    if (this.loadingMore) return;
+    if (this.selectedTab === 0) {
+      void this.loadMore();
+    } else if (this.selectedTab === 1) {
+      this.recommendedPage++;
+      void this.loadMore();
+    } else {
+      if (this.selectedHotTabIndex > 0) { this.hotTabPage++; } else { this.hotPage++; }
+      void this.loadMore();
+    }
+  }
+
   build() {
+    HdsNavDestination() {
     Stack() {
       Column()
         .width('100%').height('100%')
         .backgroundColor(this.bgColor)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       Column() {
-        Column() {
-          Row() {
-            Image($r('app.media.ic_search')).width(Math.round(16 * this.fontScale)).height(Math.round(16 * this.fontScale)).fillColor(textTertiary(this.isDark)).margin({ left: 16 })
-            Text('搜索贴吧、帖子、用户').fontFamily(this.appFontFamily).fontSize(14 * this.fontScale).fontColor(textTertiary(this.isDark))
-            Blank()
-          }
-          .width('85%').height(this.searchBarVisible ? 44 : 0)
-          .clip(true)
-          .borderRadius(Math.max(0, Math.round(22 * this.searchBoxRound / 100)))
-.backgroundColor(glassSearchSurface(this.bgColor, this.isDark, this.headerAlpha))
-          .backdropBlur(glassBackdropBlur(this.headerAlpha))
-          .border({ width: 1, color: dividerColor(this.isDark) })
-          .shadow({ radius: 2, color: shadowColor(this.isDark), offsetY: 1 })
-          .margin({ top: this.searchBarVisible ? 8 : 0, bottom: this.searchBarVisible ? 4 : 0 })
-          .onClick(() => { NavigationHelper.navigate('pages/search/SearchPage'); })
-          .translate({ y: this.searchBarVisible ? 0 : -60 })
-          .opacity(this.searchBarVisible ? 1 : 0)
-          .animation({ duration: 250, curve: Curve.FastOutSlowIn })
-
-          Stack() {
-            Row() {
-              ForEach(this.tabNames, (name: string, index: number) => {
-                Column() {
-                  Text(name).fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
-                    .fontColor(this.selectedTab === index ? textAccent(this.primaryColor, this.isDark) : textSecondary(this.isDark))
-                    .fontWeight(this.selectedTab === index ? FontWeight.Bold : FontWeight.Regular)
-                    .padding({ bottom: 8 })
-                    .onAreaChange((_old: Area, newArea: Area): void => {
-                      const w = newArea.width as number;
-                      if (w > 0 && Math.abs(w - (this.tabTextWidths[index] || 0)) > 0.5) {
-                        this.tabTextWidths[index] = w;
-                      }
-                    })
-                }
-                .layoutWeight(1).padding({ top: 8 })
-                .onClick(() => { this.switchTab(index); })
-              })
-            }
-            .width('100%').padding({ left: 16, right: 16 })
-
-
-          Column()
-            .width(this.indicatorWidth).height(3).backgroundColor(this.primaryColor).borderRadius(2)
-            .position({ left: this.tabIndicatorOffset, bottom: 0 })
-          }
-          .width('100%')
-          .onAreaChange((_old: Area, newArea: Area) => {
-            const w = newArea.width as number;
-            if (w > 0 && Math.abs(w - this.tabBarWidth) > 0.5) {
-              this.tabBarWidth = w - 32;
-              this.updateIndicatorOffset();
-            }
-          })
-        }
-        .width('100%').backgroundColor(glassTopBarSurface(this.bgColor, this.isDark, this.headerAlpha))
-        .backdropBlur(this.headerAlpha > 0 ? 35 : 0)
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-        .border({ width: { bottom: 1 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#1E1E1E') })
-        .padding({ top: this.topInset })
-        .position({ x: 0, y: 0 })
-        .zIndex(2)
+        this.ExploreHeader()
 
         Swiper() {
           if (this.reduceEffects) {
@@ -1156,7 +1356,7 @@ export default struct ExplorePage {
 
       if (this.loadingMoreGearVisible) {
         Column() {
-          GearCycle({ gearSize: 40, color: darkenColor(this.primaryColor, 0.2), refreshing: true })
+          GearCycle({ gearSize: 40, color: this.pal().accent, refreshing: true })
         }
         .width('100%')
         .position({ bottom: 90, left: 0, right: 0 })
@@ -1174,9 +1374,9 @@ export default struct ExplorePage {
           Column().width('100%').layoutWeight(1).onClick(() => { this.showHotTabMenu = false; })
           Column() {
             Row() {
-              Text('选择榜单').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark))
+              Text('选择榜单').fontFamily(this.appFontFamily).fontSize(this.ty().h2).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark))
               Blank()
-              Text('总榜固定，其余可增减').fontFamily(this.appFontFamily).fontSize(11).fontColor(textTertiary(this.isDark))
+              Text('总榜固定，其余可增减').fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor(textTertiary(this.isDark))
             }
             .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 8 })
             Grid() {
@@ -1184,24 +1384,24 @@ export default struct ExplorePage {
                 GridItem() {
                   Row() {
                     Text(name)
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textPrimary(this.isDark))
+                      .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontColor(textPrimary(this.isDark))
                       .halfLeading(true)
                       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
                     if (name === '总榜') {
-                      Text('固定').fontFamily(this.appFontFamily).fontSize(11).fontColor(textTertiary(this.isDark)).halfLeading(true).margin({ left: 4 })
+                      Text('固定').fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontColor(textTertiary(this.isDark)).halfLeading(true).margin({ left: 4 })
                     } else {
                       Text(this.isHotTabEnabled(name) ? '-' : '+')
-                        .fontFamily(this.appFontFamily).fontSize(16).fontColor('#FFFFFF')
+                        .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontColor('#FFFFFF')
                         .width(22).height(22).lineHeight(22).halfLeading(true).textAlign(TextAlign.Center)
-                        .backgroundColor(this.isHotTabEnabled(name) ? '#E53935' : textAccent(this.primaryColor, this.isDark))
+                        .backgroundColor(this.isHotTabEnabled(name) ? this.pal().coral : this.pal().accentInk)
                         .borderRadius(11)
                         .margin({ left: 4 })
                         .onClick(() => { this.toggleHotTab(name); })
                     }
                   }
                   .width('100%').padding({ left: 10, right: 8, top: 6, bottom: 6 })
-                  .backgroundColor(this.isHotTabEnabled(name) ? blendWithBg(this.primaryColor, 0.12, this.isDark) : (this.isDark ? '#2A2A2A' : '#F2F3F5'))
+                  .backgroundColor(this.isHotTabEnabled(name) ? blendWithBg(this.pal().accent, 0.12, this.isDark) : (this.isDark ? '#1A1E24' : '#EEF1F5'))
                   .borderRadius(18)
                 }
               })
@@ -1235,7 +1435,7 @@ export default struct ExplorePage {
         this.FabButton()
       }
       .alignItems(HorizontalAlign.Center)
-      .position({ right: 16, bottom: 80 })
+      .position({ right: 16, bottom: 106 })
       .translate({ x: (this.fabVisible ? (this.fabLeft ? -(this.getWinWidth() - 84) : 0) : (this.fabLeft ? -(this.getWinWidth() - 84) - 80 : 80)) + this.fabDx, y: this.fabDy })
       .hitTestBehavior(this.fabVisible ? HitTestMode.Default : HitTestMode.None)
       .gesture(
@@ -1248,10 +1448,10 @@ export default struct ExplorePage {
       if (this.refreshBanner) {
         Row() {
           Text(this.refreshBanner)
-            .fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textPrimary(this.isDark))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontColor(textPrimary(this.isDark))
         }
         .padding({ left: 18, right: 18, top: 8, bottom: 8 })
-        .backgroundColor(blendWithBg(this.primaryColor, 0.18, this.isDark, '#1E1E1E'))
+        .backgroundColor(this.pal().accentWeak)
         .borderRadius(20)
         .shadow({ radius: 6, color: shadowColor(this.isDark), offsetY: 2 })
         .width('100%').justifyContent(FlexAlign.Center)
@@ -1272,7 +1472,14 @@ export default struct ExplorePage {
       }
     })
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-
+    }
+    .titleBar({
+      content: { title: { mainTitle: '' } },
+      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      avoidLayoutSafeArea: true
+    })
+    .hideBackButton(true)
+    .bindToScrollable(this.scrollers)
   }
 
   @Builder
@@ -1284,33 +1491,34 @@ export default struct ExplorePage {
     .width(46).height(46)
     .borderRadius(23 * this.fabRadius / 100)
     // 与加号完全同一套玻璃底色，只靠 emphasis 提升饱和/模糊/边缘来体现"更重"
-    .backgroundColor(glassTintSurface(this.primaryColor, this.isDark, this.headerAlpha, 1))
+    .backgroundColor(glassTintSurface(this.pal().accentInk, this.isDark, this.headerAlpha, 1))
     .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
     .backgroundEffect(liquidGlassEffect(1, this.headerAlpha))
     .border({ width: { top: 1.6, left: 1.6, right: 1.2, bottom: 0.8 },
       color: liquidGlassEdge(this.isDark, 1, this.headerAlpha) })
-    .shadow({ radius: 12, color: glassTintShadow(this.primaryColor, this.isDark, Math.min(100, this.headerAlpha + 25)), offsetY: 5 })
+    .shadow({ radius: 12, color: glassTintShadow(this.pal().accentInk, this.isDark, Math.min(100, this.headerAlpha + 25)), offsetY: 5 })
     .margin({ bottom: 8 })
     .onClick(() => { action(); })
   }
 
 @Builder
   FabButton() {
-    Stack() {
-      Text('+')
-        .fontFamily(this.appFontFamily).fontSize(25).fontColor(onPrimaryContainer(this.isDark)).fontWeight(FontWeight.Lighter)
-        .rotate({ angle: this.showFabMenu ? 135 : 0 })
+    Stack({ alignContent: Alignment.Center }) {
+      SymbolGlyph($r('sys.symbol.plus'))
+        .width(20).height(20).fontSize(20)
+        .fontColor([onPrimaryContainer(this.isDark)])
+        .rotate({ angle: this.showFabMenu ? 45 : 0 })
         .animation({ duration: 200, curve: Curve.FastOutSlowIn })
     }
 .width(46).height(46).borderRadius(23 * this.fabRadius / 100)
     // 液态玻璃：模糊之上叠加色彩增强，提升通透感
-    .backgroundColor(glassTintSurface(this.primaryColor, this.isDark, this.headerAlpha))
+    .backgroundColor(glassTintSurface(this.pal().accentInk, this.isDark, this.headerAlpha))
     .backdropBlur(glassBackdropBlur(this.headerAlpha))
     .backgroundEffect(liquidGlassEffect(0, this.headerAlpha))
     // 只保留一条不对称描边：上/左更亮模拟受光，下/右更暗
     .border({ width: { top: 1.4, left: 1.4, right: 1, bottom: 0.8 },
       color: liquidGlassEdge(this.isDark, 0, this.headerAlpha) })
-    .shadow({ radius: 10, color: glassTintShadow(this.primaryColor, this.isDark, this.headerAlpha), offsetY: 4 })
+    .shadow({ radius: 10, color: glassTintShadow(this.pal().accentInk, this.isDark, this.headerAlpha), offsetY: 4 })
     .onClick(() => { this.showFabMenu = !this.showFabMenu; })
   }
 
@@ -1318,17 +1526,17 @@ export default struct ExplorePage {
   TopicItem(topic: Dict, rank: number) {
     Row() {
       Text(String(rank + 1))
-        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontWeight(FontWeight.Bold)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Bold)
         .fontColor(rank === 0 ? '#FF0000' : rank === 1 ? '#FF8800' : rank === 2 ? '#FFCC00' : textTertiary(this.isDark))
         .width(24).textAlign(TextAlign.Center)
       Text(this.getTopicName(topic))
-        .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textPrimary(this.isDark)).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontColor(textPrimary(this.isDark)).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ left: 8 }).layoutWeight(1)
       if (getNum(topic, 'tag', 'discuss_flag') > 0) {
         if (getNum(topic, 'tag', 'discuss_flag') === 2) {
           Image($r('app.media.ic_hot')).width(14).height(14).fillColor('#FF6B35')
         }
-        Text('热').fontFamily(this.appFontFamily).fontSize(11).fontColor('#FF6B35')
+        Text('热').fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontColor('#FF6B35')
       }
     }
     .layoutWeight(1).height(36)
@@ -1349,13 +1557,40 @@ export default struct ExplorePage {
 
   private getForumName(thread: Dict): string {
     const fi = thread.forumInfo as Dict | undefined;
-    if (fi) return getStr(fi, 'name', 'forumName', 'forum_name');
+    if (fi) {
+      const n = getStr(fi, 'name', 'forumName', 'forum_name');
+      if (n.length > 0) return n;
+    }
     const fn = thread.forumName || thread.forum_name;
-    if (typeof fn === 'string') return fn;
-    if (fn && typeof fn === 'object') return getStr(fn as Dict, 'name', 'forumName', 'forum_name');
+    if (typeof fn === 'string') {
+      if (fn.length > 0) return fn;
+    } else if (fn && typeof fn === 'object') {
+      const n = getStr(fn as Dict, 'name', 'forumName', 'forum_name');
+      if (n.length > 0) return n;
+    }
     const forum = thread.forum as Dict | undefined;
-    if (forum) return getStr(forum, 'name', 'forumName', 'forum_name');
+    if (forum) {
+      const n = getStr(forum, 'name', 'forumName', 'forum_name');
+      if (n.length > 0) return n;
+    }
     return getStrObj(thread, 'fname', 'forum_name', 'forumName', 'forum');
+  }
+
+  /** 吧 id 可能只挂在 forumInfo / forum 上，统一取一次，避免 ForumPage 只拿到空 id。 */
+  private getForumId(thread: Dict): string {
+    const direct = getStr(thread, 'forumId', 'forum_id', 'fid');
+    if (direct.length > 0 && direct !== '0') return direct;
+    const fi = thread.forumInfo as Dict | undefined;
+    if (fi) {
+      const id = getStr(fi, 'id', 'forumId', 'forum_id', 'fid');
+      if (id.length > 0 && id !== '0') return id;
+    }
+    const forum = thread.forum as Dict | undefined;
+    if (forum) {
+      const id = getStr(forum, 'id', 'forumId', 'forum_id', 'fid');
+      if (id.length > 0 && id !== '0') return id;
+    }
+    return '';
   }
 
   private showLoadingGear(): void {
@@ -1452,8 +1687,149 @@ export default struct ExplorePage {
     return result;
   }
 
+  private toHttpsUrl(url: string): string {
+    if (!url) return '';
+    if (url.startsWith('https://')) return url;
+    if (url.startsWith('http://')) return 'https://' + url.substring(7);
+    if (url.startsWith('//')) return 'https:' + url;
+    return 'https:' + url;
+  }
+
+  /** 复用 ThreadStorePage 的归一化：从 firstPostContent/_abstract/content 提取图片与摘要。 */
+  /** 富文本里的第一张图： <img class="BDE_Image" src="...">。 */
+  private htmlImageOf(inner: Dict): string {
+    const keys: string[] = ['abstract', 'abstractText', 'richAbstract', 'rich_abstract',
+      'excerpt', 'content', 'firstPostContent', 'first_post_content', 'summary'];
+    for (const k of keys) {
+      const v = inner[k];
+      if (typeof v !== 'string') continue;
+      const s = v as string;
+      const i = s.indexOf('<img');
+      if (i < 0) continue;
+      const tail = s.substring(i);
+      let p = tail.indexOf('src="');
+      let quote = '"';
+      if (p < 0) {
+        p = tail.indexOf("src='");
+        quote = '\'';
+      }
+      if (p < 0) continue;
+      const start = p + 5;
+      const end = tail.indexOf(quote, start);
+      if (end > start) return this.toHttpsUrl(tail.substring(start, end));
+    }
+    return '';
+  }
+
+  /** 推荐流补图：接口只给文本，这里对前 6 条没有图的一条条补首帖详情。 */
+  private enrichImages(list: Dict[]): void {
+    let budget = 6;
+    for (const t of list) {
+      if (budget <= 0) break;
+      if (this.threadHasImage(t)) continue;
+      const tid = Number(getStr(t, 'id', 'tid', 'threadId', 'thread_id'));
+      if (!tid) continue;
+      budget--;
+      this.api.threadContent(tid, 1, false, {
+        onSuccess: (d: Dict) => {
+          const img = this.firstImageOfThread(d);
+          if (img.length === 0) return;
+          (t as Dict)['media'] = [{ src: img } as Dict];
+          this.recommendedThreads = this.recommendedThreads.slice();
+        },
+        onError: () => {
+        }
+      });
+    }
+  }
+
+  private threadHasImage(t: Dict): boolean {
+    const media = t.media as Dict[];
+    if (Array.isArray(media) && media.length > 0) return true;
+    const urls = t.imageUrls as string[];
+    return Array.isArray(urls) && urls.length > 0 && urls[0].length > 0;
+  }
+
+  /** 从 threadContent 回包里找首帖第一张图。 */
+  private firstImageOfThread(d: Dict): string {
+    const root = ((d.data as Dict) || d) as Dict;
+    const posts = (root.post_list || root.postList || root.post_info) as Dict[];
+    if (Array.isArray(posts) && posts.length > 0) {
+      const first = posts[0] as Dict;
+      const content = (first.content || first.firstPostContent) as Dict[];
+      if (Array.isArray(content)) {
+        for (const it of content) {
+          const type = Number(it.type);
+          if (type === 1 || type === 3 || type === 20) {
+            const src = getStr(it, 'src', 'originSrc', 'origin_src', 'bigPic', 'big_pic',
+              'cdnSrc', 'cdn_src');
+            if (src.length > 0) return this.toHttpsUrl(src);
+          }
+        }
+      }
+      const html = this.htmlImageOf(first);
+      if (html.length > 0) return html;
+    }
+    return this.htmlImageOf(root);
+  }
+
+  private normalizeThreadMedia(t: Dict): Dict {
+    const inner = ((t.threadInfo as Dict) || (t.thread_info as Dict) || t) as Dict;
+    const sources: Dict[] = [];
+    const keys: string[] = ['firstPostContent', 'first_post_content', '_abstract', 'abstract',
+      'content', 'richAbstract', 'rich_abstract'];
+    const existing = inner.media as Dict[] | undefined;
+    for (const k of keys) {
+      const v = inner[k];
+      if (Array.isArray(v)) {
+        for (const it of v as Dict[]) sources.push(it);
+      }
+    }
+    if ((!Array.isArray(existing) || (existing as Dict[]).length === 0) && sources.length > 0) {
+      const media: Dict[] = [];
+      for (const ct of sources) {
+        const itemType = Number(ct.type);
+        if (itemType === 1 || itemType === 3 || itemType === 20) {
+          const src = getStr(ct, 'originSrc', 'src', 'origin_src', 'bigPic', 'big_pic',
+            'smallPic', 'small_pic', 'url');
+          if (src.length > 0) {
+            const m: Dict = {
+              src: this.toHttpsUrl(src),
+              width: getNum(ct, 'width', 'originWidth', 'origin_width'),
+              height: getNum(ct, 'height', 'originHeight', 'origin_height')
+            };
+            media.push(m);
+          }
+        } else if (itemType === 5) {
+          const poster = getStr(ct, 'bsrc', 'poster', 'posterUrl', 'cover', 'coverUrl',
+            'thumbnail', 'pic', 'src');
+          if (poster.length > 0) {
+            const m: Dict = { type: 5, bsrc: this.toHttpsUrl(poster), is_video: 1 };
+            media.push(m);
+          }
+        }
+      }
+      if (media.length > 0) inner.media = media;
+      else {
+        const htmlImg = this.htmlImageOf(inner);
+        if (htmlImg.length > 0) inner.media = [{ src: htmlImg } as Dict];
+      }
+    }
+    if (getStr(inner, 'abstract', 'abstractText', 'summary').length === 0) {
+      const parts: string[] = [];
+      for (const ct of sources) {
+        if (Number(ct.type) === 0) {
+          const c = getStr(ct, 'text', 'c');
+          if (c.length > 0) parts.push(c);
+        }
+      }
+      if (parts.length > 0) inner['abstract'] = parts.join(' ');
+    }
+    return inner;
+  }
+
   private extractThreads(data: Dict): Dict[] {
-    const raw = this.extractThreadsRaw(data);
+    const raw = this.extractThreadsRaw(data).map((t: Dict) => this.normalizeThreadMedia(t));
     if (raw.length === 0) return raw;
     const blockRepo = BlockRepository.getInstance();
     return raw.filter((t: Dict) => {

@@ -30,12 +30,12 @@ import ThreadCard from '../../components/ThreadCard';
 import LoadingState from '../../components/LoadingState';
 import ErrorState from '../../components/ErrorState';
 import Avatar from '../../components/Avatar';
-import GearLoading from '../../components/GearLoading';
+import RefreshAnimation from '../../components/RefreshAnimation';
 import GearCycle from '../../components/GearCycle';
 import PullToRefresh from '../../components/PullToRefresh';
 import NetworkImage from '../../components/Images';
 import { Dict } from '../../core/types/Dict';
-import { buildPortraitUrl, getStr, blendWithWhite, blendWithBg, darkenColor, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, KEYBOARD_IME_EXTRA_VP, withAlpha, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
+import { buildPortraitUrl, getStr, blendWithWhite, blendWithBg, darkenColor, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, KEYBOARD_IME_EXTRA_VP, withAlpha, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur, formatLikeCount } from '../../core/utils/DataHelper';
 import { decideHeaderAction, HEADER_COLLAPSE_ANIM, HEADER_EXPAND_ANIM } from '../../core/utils/ScrollHeaderHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import BackToTopButton from '../../components/BackToTopButton';
@@ -46,6 +46,13 @@ import { compressImageToBuffer } from '../../core/utils/ImageCompressor';
 import MD5 from '../../core/encryption/MD5';
 import { richEditorToText, getAllEmoticons, splitEmojiText, EmojiSeg } from '../../components/EmojiManager';
 import { saveRecentForum } from '../../core/utils/RecentForumHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import { LumenReplyBar } from '../../components/lumen/LumenReplyBar';
+import { LumenLikeGate, lumenReadAgree, lumenWriteAgree, lumenAgreeCountFromResponse, lumenLevelFg, lumenLevelBg, LumenBackButton, LumenScrollGlassBar } from '../../components/lumen/LumenKit';
+import { LumenColors, lumenColors, lumenFloatShadow } from '../../components/lumen/LumenTheme';
+import { LumenCollapse, lumenStaggerDelay, lumenEnterEffect, lumenSheetEffect, lumenExpandParam, lumenDur, lumenReduceMotion, LUMEN_DUR_BASE, LUMEN_DUR_SLOW, LUMEN_DUR_HIGHLIGHT } from '../../components/lumen/LumenMotion';
+import { LumenType, lumenType } from '../../core/theme/LumenType';
 
 class ImageUploadResult {
   picId: string = '';
@@ -131,11 +138,17 @@ struct ThreadPage {
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('headerAlpha') headerAlpha: number = 25;
   @StorageLink('appFontFamily') appFontFamily: string = '';
-  @StorageProp('hideOnScroll') hideOnScroll: boolean = true;
+  @StorageProp('hideOnScroll') @Watch('onHideOnScrollChanged') hideOnScroll: boolean = true;
   @State threadId: number = 0;
   @State forumId: number = 0;
   @State forumName: string = '';
   @State forumAvatar: string = '';
+  /** 吧名胶囊是否显示：上滑累计 40vp 收起，下拉累计 8vp 或回顶展开（不再吸顶常驻） */
+  @State forumPillVisible: boolean = true;
+  /** 「只看楼主 / 正序倒序」操作条是否展开（向下滚动显示并常驻，向上快速滚动收起，回顶必显） */
+  @State actionBarVisible: boolean = true;
+  /** 上滑后顶部 HDS 渐变模糊。 */
+  @State glassOn: boolean = false;
   @State seeLz: boolean = false;
   @State sortType: number = 0;
 
@@ -146,6 +159,15 @@ struct ThreadPage {
   @State allThreadImageUrls: string[] = [];
   @State page: number = 1;
   @State totalPage: number = 0;
+  /** 楼中楼「展开 / 收起」的楼层 pid 集合（原位展开，不跳页） */
+  @State expandedSubPids: number[] = [];
+  /** 楼主正文「展开全文 / 收起」 */
+  @State expandThreadBody: boolean = false;
+  /** 被屏蔽内容「展开查看」 */
+  @State revealBlockedBody: boolean = false;
+  /** 跳楼后高亮的楼层 pid，用于背景渐隐 */
+  @State highlightPid: number = 0;
+  private _highlightTimer: number = -1;
   @State hasMore: boolean = true;
   @State loadingMore: boolean = false;
   @State loading: boolean = true;
@@ -162,6 +184,7 @@ struct ThreadPage {
   @State immersiveMode: boolean = false;
   @State replyText: string = '';
   @State showReply: boolean = false;
+  @State replySyncHome: boolean = true;
   @State showRiskWarning: boolean = false;
   @State riskNeverAgainChecked: boolean = false;
   @State agreeToRisk: boolean = false;
@@ -174,14 +197,28 @@ struct ThreadPage {
   @State showFixedBar: boolean = false;
   @State showForumBar: boolean = true;
   @State headerH: number = 56;
+  /** 胶囊操作条是否吸顶（内容滚过操作条后显示固定副本） */
+  @State stickyActions: boolean = false;
+  /** 顶栏三点打开的本帖操作面板 */
+  @State threadMenuShow: boolean = false;
+  /** 吸顶阈值用：正文里操作条在内容坐标系中的顶部偏移 */
+  private _actionsY: number = 0;
   @State showBottomBar: boolean = true;
   @State lastScrollY: number = 0;
+  /** 吧名胶囊方向判断用的「同方向累计位移」（vp）：慢速滑动单帧 delta 可能小于阈值，累计后才切换 */
+  private _pillScrollAcc: number = 0;
+  /** 胶囊上次切换时间戳：切换后短暂忽略反向 delta，避免高度收回被 offset clamp 回弹误判成「下拉」 */
+  private _pillToggleTs: number = 0;
+  /** 操作条方向判断用的「同方向累计位移」（vp），策略与吧名胶囊一致，阈值 40vp */
+  private _actionBarAcc: number = 0;
+  /** 操作条上次切换时间戳：收起/展开后短暂忽略回弹 delta，避免来回抖 */
+  private _actionBarToggleTs: number = 0;
   @State replyHint: string = '';
   @State replyPostId: number = 0;
   @State replyUserId: number = 0;
   @State keyboardHeight: number = 0;
   @State kbExtra: number = AppStorage.Get<number>('replyKbExtraV2') ?? KEYBOARD_IME_EXTRA_VP;
-  @State replyEditorH: number = 46;
+  @State replyEditorH: number = 96;
   @State menuShow: boolean = false;
   @State menuPostId: number = 0;
   @State menuPostAuthorId: number = 0;
@@ -249,6 +286,20 @@ struct ThreadPage {
   private _replyBarTouchX: number = 0;
   private _replyBarTouchY: number = 0;
   private _replyBarMoved: boolean = false;
+  /** 点赞并发闸门：key = pid（0 表示整帖），防止连点/重复请求造成 +2 */
+  private _likeGates: Map<number, LumenLikeGate> = new Map<number, LumenLikeGate>();
+  /** 服务端这页是否带了点赞数：带了就以服务端为准，本地缓存只做兜底 */
+  private _likeCountFromServer: boolean = false;
+
+  private likeGate(id: number): LumenLikeGate {
+    const key = id > 0 ? id : 0;
+    let gate = this._likeGates.get(key);
+    if (!gate) {
+      gate = new LumenLikeGate();
+      this._likeGates.set(key, gate);
+    }
+    return gate;
+  }
 
   private initTopInset(): void {
     try {
@@ -312,7 +363,7 @@ struct ThreadPage {
           AppStorage.SetOrCreate('replyKbExtraV2', v);
         }
       }).catch(() => {});
-      void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+      void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
       void BlockRepository.getInstance().ensureLoaded();
       this.loadThread(1);
     } catch (e) {
@@ -321,7 +372,7 @@ struct ThreadPage {
   }
 
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
   }
 
   onIsRefreshingChange(): void {
@@ -340,7 +391,7 @@ struct ThreadPage {
     const sv = AppStorage.get<number>('pageShowTick') || 0;
     AppStorage.SetOrCreate('pageShowTick', sv + 1);
     this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
     this.bindKeyboardListener();
   }
 
@@ -734,17 +785,17 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
 
   private toggleEmojiPanel(): void {
     if (this.showEmojiPanel) {
-      animateTo({ duration: 200 }, () => { this.showEmojiPanel = false; });
+      animateTo(lumenExpandParam(false), () => { this.showEmojiPanel = false; });
     } else {
       try { inputMethod.getController().stopInputSession(); } catch (_e) {}
-      animateTo({ duration: 200 }, () => { this.showEmojiPanel = true; });
+      animateTo(lumenExpandParam(true), () => { this.showEmojiPanel = true; });
     }
     this.scheduleReplyScroll(280);
   }
 
   private updateReplyEditorH(): void {
     const lines = Math.max(1, Math.ceil(this.replyContent.length / 18));
-    this.replyEditorH = Math.min(112, Math.max(46, 22 + lines * 26));
+    this.replyEditorH = Math.min(140, Math.max(96, 24 + lines * 24));
   }
 
   private getMenuAdjustedX(): number {
@@ -828,600 +879,842 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     void PreferencesManager.getInstance().putString('collected_pid_' + this.threadId, String(pid)).catch(() => {});
   }
 
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-      Column() {
-      Row() {
-        Image($r('app.media.ic_arrow_back')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor(textPrimary(this.isDark)).onClick(() => NavigationHelper.back())
-        Blank()
-        if (this.forumName) {
-          Row() {
-            Avatar({ portrait: buildPortraitUrl(this.forumAvatar), avatarSize: 30, defaultName: this.forumName })
-              .width(30).height(30)
-            Text(this.forumName)
-              .fontFamily(this.appFontFamily).fontSize(Math.round(18 * this.fontScale)).fontColor(textPrimary(this.isDark)).fontWeight(FontWeight.Bold)
-              .margin({ left: 6 })
-          }
-          .padding({ left: 14, right: 18, top: 5, bottom: 5 })
-          .backgroundColor(blendWithBg(this.primaryColor, 0.24, this.isDark, '#1E1E1E')).borderRadius(22)
-          .onClick(() => {
-            if (this.forumName) saveRecentForum({ name: this.forumName, id: String(this.forumId) });
-            NavigationHelper.navigate('pages/forum/ForumPage', {
-              forumName: this.forumName, forumId: String(this.forumId)
-            });
-          })
-        }
-        Blank()
-        Blank().width(22).height(22)
+  private col(): LumenColors {
+    return lumenColors(this.isDark);
+  }
+
+  private ty(): LumenType {
+    return lumenType(this.fontScale);
+  }
+
+  private accountAvatar(): string {
+    try {
+      const acc = AccountManager.getInstance().getCurrentAccountSync();
+      return acc ? buildPortraitUrl(acc.portrait || '') : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  private isThreadOwner(): boolean {
+    const acc = AccountManager.getInstance().getCurrentAccountSync();
+    return !!(acc && this.threadData && Number(this.threadData.authorId || 0) === Number(acc.uid || 0));
+  }
+
+  /**
+   * 吸顶位置：HDS 顶栏是浮层（透明 → 滚动模糊），内容从其下方穿过。
+   * 顶栏 + 状态栏约 56 + topInset，操作条吸顶副本压在顶栏下沿。
+   */
+  private stickyPinTop(): number {
+    return Math.max(72, this.topInset + 56);
+  }
+
+  /** 内容滚过操作条后，显示固定在顶栏下方的副本；滚回来时立即撤掉，不留占位。 */
+  private updateStickyState(offsetY: number): void {
+    if (this.loading || this.error.length > 0 || this._actionsY <= 0) {
+      if (this.stickyActions) this.stickyActions = false;
+      return;
+    }
+    // 内联那行完全越过吸顶线之后再显示副本，避免两条同时出现
+    const show: boolean = offsetY >= this._actionsY - this.stickyPinTop() + 42;
+    if (show !== this.stickyActions) this.stickyActions = show;
+  }
+
+  private forumLabel(): string {
+    return this.forumName.length > 0 ? this.forumName + '吧' : '';
+  }
+
+  /**
+   * 吧名胶囊「原位」位置：顶栏留白下方，内联那行用这个坐标，保持不变。
+   */
+  private forumPillPinTop(): number {
+    return this.topInset + 6;
+  }
+
+  /**
+   * 吧名胶囊「漂浮副本」位置：内联那行滚出视口后补的那一条，
+   * 压在 HDS 模糊区（约 topInset + 56）下方，避免文字被模糊吃掉显得发虚。
+   */
+  private forumPillFloatTop(): number {
+    return this.topInset + 56;
+  }
+
+  /** 内联那行（返回 + 胶囊 + 页码）在内容坐标系里的底边，用于判断它是否已滚出视口。 */
+  private forumPillRowBottom(): number {
+    return this.forumPillPinTop() + 2 + 36;
+  }
+
+  /** 内联那行滚出视口后，才由下方的漂浮副本代表这一行，避免两条叠在一起。 */
+  private forumPillRowScrolledAway(): boolean {
+    return this.scrollTop > this.forumPillRowBottom();
+  }
+
+  /** 漂浮副本何时出现：方向判定为「显示」且内联那行已滚出视口。 */
+  private forumPillShown(): boolean {
+    return this.forumPillVisible && this.forumPillRowScrolledAway();
+  }
+
+  /** 操作条吸顶副本位置：胶囊不再吸顶常驻，不需要为它下让 38vp，直接压在顶栏模糊区下沿。 */
+  private stickyActionsPinTop(): number {
+    return this.stickyPinTop();
+  }
+
+  private openForumPage(): void {
+    saveRecentForum({ name: this.forumName, id: String(this.forumId) });
+    NavigationHelper.navigate('pages/forum/ForumPage', {
+      forumName: this.forumName, forumId: String(this.forumId)
+    });
+  }
+
+  /** 吧名胶囊：原位与漂浮副本共用，作为漂浮副本时给一点浮起阴影。 */
+  @Builder
+  private forumPillChip(sticky: boolean) {
+    Row() {
+      Text(this.forumLabel())
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().h1)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.col().accentInk)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .height(34)
+    .padding({ left: 18, right: 18 })
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.col().accentWeak)
+    .borderRadius(17)
+    .shadow({ radius: sticky ? 14 : 0, color: lumenFloatShadow(this.isDark), offsetY: sticky ? 4 : 0 })
+    .onClick(() => { this.openForumPage(); })
+  }
+
+  /** 关闭「上滑隐藏顶栏」时立即把操作条放出来，避免停留在收起状态。 */
+  onHideOnScrollChanged(): void {
+    this._actionBarAcc = 0;
+    this._pillScrollAcc = 0;
+    if (!this.hideOnScroll) {
+      if (!this.actionBarVisible) {
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
       }
-      .padding({ left: 12, right: 12, top: this.showForumBar ? 8 : 0, bottom: this.showForumBar ? 8 : 0 })
-      .height(this.showForumBar ? 56 : 0)
-      .clip(true)
-      .animation({ duration: 200, curve: Curve.FastOutSlowIn })
-      .width('100%')
-
-      if (this.showFixedBar) {
-        this.actionBarRow(true)
-      }
-      }
-      .width('100%')
-      .padding({ top: this.topInset })
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: this.showFixedBar ? 0 : 1 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#1E1E1E') })
-      .position({ x: 0, y: 0 })
-      .zIndex(2)
-      .onAreaChange((_old: Area, newArea: Area) => {
-        const h = newArea.height as number;
-        if (h > 0) {
-          const hh = h - (this.showFixedBar ? 44 : 0);
-          if (hh > 40 && Math.abs(hh - this.headerH) > 1) {
-            this.headerH = hh;
-          }
-        }
-      })
-      if (this.loading) {
-          LoadingState({ message: '加载中...' })
-        } else if (this.error.length > 0) {
-          ErrorState({ message: this.error, onRetryAction: (): void => { void this.loadThread(); } })
-        } else {
-          Stack() {
-            PullToRefresh({
-              scroller: this.scroller,
-              reduceEffects: this.reduceEffects,
-              isRefreshing: this.isRefreshing,
-              onRefresh: (): void => { this.isRefreshing = true; },
-              onTimeout: (): void => { this.isRefreshing = false; }
-            }) {
-            Scroll(this.scroller) {
-              Column() {
-                Blank().height(this.showForumBar ? this.headerH : Math.max(0, this.headerH - 56)).animation({ duration: 200, curve: Curve.FastOutSlowIn })
-                Column() {
-                if (this.threadData) {
-                  Row() {
-                    Avatar({ portrait: buildPortraitUrl(String(this.threadData!.authorPortrait || '')), avatarSize: 40, defaultName: String(this.threadData!.authorName || '') })
-                      .onClick(() => {
-                        if (Number(this.threadData!.authorId || 0) > 0) {
-                          NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(this.threadData!.authorId) });
-                        }
-                      })
-                    Column() {
-                      Row() {
-                  Text(String(this.threadData!.authorName || ''))
-                          .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(darkenColor(this.primaryColor, this.isDark ? 0.25 : 0.55)).fontWeight(FontWeight.Bold)
-                          .onClick(() => {
-                            if (Number(this.threadData!.authorId || 0) > 0) {
-                              NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(this.threadData!.authorId) });
-                            }
-                          })
-                        if (Number(this.threadData!.authorId || 0) > 0) {
-                  Text('楼主')
-                            .fontFamily(this.appFontFamily).fontSize(10).fontColor('#FF6B35').fontWeight(FontWeight.Bold)
-                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                            .backgroundColor(blendWithBg('#FF6B35', 0.15, this.isDark))
-                            .borderRadius(10)
-                            .margin({ left: 6 })
-                        }
-                        if (this.getAuthorBawuRole(this.threadData!.author as Dict, Number(this.threadData!.authorId || 0)) === 1) {
-                          Text('吧主')
-                            .fontFamily(this.appFontFamily).fontSize(10).fontColor('#FFB800').fontWeight(FontWeight.Bold)
-                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                            .backgroundColor(blendWithBg('#FFB800', 0.15, this.isDark))
-                            .borderRadius(10)
-                            .margin({ left: 6 })
-                        } else if (this.getAuthorBawuRole(this.threadData!.author as Dict, Number(this.threadData!.authorId || 0)) === 2) {
-                          Text('小吧主')
-                            .fontFamily(this.appFontFamily).fontSize(10).fontColor('#4477E0').fontWeight(FontWeight.Bold)
-                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                            .backgroundColor(blendWithBg('#4477E0', 0.15, this.isDark))
-                            .borderRadius(10)
-                            .margin({ left: 6 })
-                        }
-                        if (Number(this.threadData.authorLevel) > 0) {
-                          Text('Lv.' + String(Number(this.threadData.authorLevel)))
-                            .fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale)).fontColor(this.getLevelColor(Number(this.threadData.authorLevel))).fontWeight(FontWeight.Bold)
-                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                            .backgroundColor(blendWithBg(this.getLevelColor(Number(this.threadData.authorLevel)), 0.15, this.isDark))
-                            .borderRadius(10).margin({ left: 6 })
-                        }
-                      }
-                      .width('100%')
-                      Row() {
-                        Text(this.formatUnixTime(Number(this.threadData.createTime || 0)))
-                          .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textTertiary(this.isDark)).letterSpacing(1)
-                        if (this.threadData.authorIp) {
-                          Text(' · ' + String(this.threadData.authorIp))
-                            .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor('#AAAAAA').letterSpacing(1)
-                        }
-                      }
-                      .width('100%')
-                    }
-                    .margin({ left: 10 })
-                    .layoutWeight(1)
-                  }
-                  .width('100%')
-                  .padding({ left: 16, right: 16, top: 12 })
-                  .margin({ bottom: 8 })
-
-                  Text(String(this.threadData!.title || ''))
-                    .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontWeight(FontWeight.Bold)
-                    .fontColor(textPrimary(this.isDark))
-                    .width('100%')
-                    .padding({ left: 16, right: 16, bottom: 10 })
-
-                  Column() {
-                    if (this.threadData.content) {
-                      if (this.isThreadAuthorBlocked()) {
-                        Column() {
-                          Text('楼主内容已被屏蔽').fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark))
-                            .width('100%').padding(16).textAlign(TextAlign.Center)
-                        }
-                        .width('100%')
-                        .padding({ left: 12, right: 12, bottom: 12 })
-                      } else {
-                        Column() {
-                        PbContentRender({ contents: this.threadData.content as Dict[], allImageUrls: this.allThreadImageUrls, allImageStartIndex: 0, threadId: this.threadId, forumId: this.forumId, forumName: this.forumName })
-                        .onAppear(() => {
-                          const c = this.threadData!.content as Dict[];
-                          if (Array.isArray(c) && c.length > 0) {
-                            for (let i = 0; i < c.length && i < 3; i++) {
-                              console.info('TiebaLite: fp[' + i + '] type=' + c[i].type + ' text="' + String(c[i].text || '').substring(0, 50) + '" c="' + String(c[i].c || '').substring(0, 30) + '"');
-                            }
-                          }
-                        })
-                  .padding({ left: 12, right: 12, bottom: 12 })
-                        }
-                        .gesture(
-                          LongPressGesture({ repeat: false, duration: 500 })
-                            .onAction((event: GestureEvent) => {
-        this.menuText = this.getPlainText(this.threadData!.content as Dict[]);
-        this.menuPostId = this._firstPostId;
-                              this.menuPostAuthorId = Number(this.threadData?.authorId || 0);
-                              this.menuX = event.fingerList[0].globalX;
-                              this.menuY = event.fingerList[0].globalY;
-                              this.menuShow = true;
-                            })
-                        )
-                      }
-                    }
-                  }
-                  .width('100%')
-                  .padding(0)
-
-                  if (this.pollInfo) {
-                    PollCard({
-                      pollInfo: this.pollInfo as Dict,
-                      onVote: (ids: number[]) => { void this.submitPollVote(ids); }
-                    })
-                  }
-
-                  Divider().height(1.5).color(dividerColor(this.isDark)).width('100%')
-                }
-              }
-              .width('100%')
-              .onAreaChange((_old, newVal) => {
-                this.contentAboveHeight = newVal.height as number;
-              })
-
-              Column() {
-                this.actionBarRow(false)
-              }
-              .visibility(this.showFixedBar ? Visibility.Hidden : Visibility.Visible)
-              // 与顶栏保持一致的玻璃质感：同色背景 + 背景模糊 + 顶部分隔线
-              .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-              .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-              .border({ width: { top: 1 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#1E1E1E') })
-
-              if (this.canLoadPrev && !this.jumpHintFloor) {
-                Row() {
-                  Text(this.loadingPrev ? '正在加载上一页…' : '查看之前的楼层')
-                    .fontFamily(this.appFontFamily).fontSize(14).fontColor(textAccent(this.primaryColor, this.isDark))
-                  Blank()
-                  if (!this.loadingPrev) {
-                    Text('↑ 点击加载').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark))
-                  }
-                }
-                .width('100%').height(40).padding({ left: 16, right: 16 })
-                .margin({ left: 8, right: 8, bottom: 8 })
-                .backgroundColor(blendWithBg(this.primaryColor, 0.14, this.isDark))
-                .borderRadius(8)
-                .onClick(() => {
-                  if (!this.loadingPrev) {
-                    void this.loadPrevPage();
-                  }
-                })
-              }
-              if (this.jumpHintFloor > 0) {
-                Row() {
-                  Text(this.jumpBusy ? '正在定位…' : ('跳转到第 ' + this.jumpHintFloor + ' 楼'))
-                    .fontFamily(this.appFontFamily).fontSize(14).fontColor(textAccent(this.primaryColor, this.isDark))
-                  Blank()
-                  if (!this.jumpBusy) {
-                    Text('点击前往 ↓').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark))
-                  }
-                }
-                .width('100%').height(40).padding({ left: 16, right: 16 })
-                .margin({ left: 8, right: 8, bottom: 8 })
-                .backgroundColor(blendWithBg(this.primaryColor, 0.14, this.isDark))
-                .borderRadius(8)
-                .onClick(() => {
-                  if (!this.jumpBusy) {
-                    this.doJumpToTargetPage();
-                  }
-                })
-              }
-
-              Column() {
-                ForEach(Array.isArray(this.posts) ? this.posts : [], (post: Dict, index: number) => {
-                  Column() {
-                    this.postItem(post)
-                  }
-.margin({ bottom: 12 })
-                  .transition(TransitionEffect.opacity(0).combine(TransitionEffect.translate({ x: 0, y: 20 })))
-                  .onAreaChange((_o: Area, a: Area) => {
-                    const key = Number(post.id || post.pid || 0);
-                    if (key > 0) {
-                      const info = this._postPosMap.get(key) || new PostPosInfo();
-                      const gy = a.globalPosition.y as number;
-                      const h = a.height as number;
-                      info.y = gy + this.scroller.currentOffset().yOffset;
-                      info.h = h;
-                      this._postPosMap.set(key, info);
-                    }
-                  })
-                })
-
-                if (this.hasMore) {
-                  Row() {
-                    if (this.loadingMore && AppStorage.get<number>('refreshStyle') === 1) {
-                      GearLoading({ gearSize: 24, color: darkenColor(this.primaryColor, 0.2), text: '加载中...' })
-                    } else if (this.loadingMore) {
-                    } else {
-                      Text('加载更多...')
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark))
-                        .onClick(() => { void this.loadMore(); })
-                    }
-                  }
-                  .width('100%').justifyContent(FlexAlign.Center).padding(16)
-                } else if (this.posts.length > 0) {
-                  Text('—— 到底了 ——')
-                    .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark))
-                    .width('100%').textAlign(TextAlign.Center).padding({ left: 24, right: 24, top: 16, bottom: 6 })
-                }
-                // 底部让出「固定回复栏 44 + 间距 + 系统安全区」，
-                // 保证最后一条回复能完整滚到回复导航条上方
-                Blank().height(52 + this.bottomInset)
-              }
-              .width('100%')
-              .padding({ left: 8, right: 8, bottom: 4 })
-              .onAreaChange((_o: Area, a: Area) => {
-                const h = a.height as number;
-                if (h > 0) this._replyAreaH = h;
-              })
-
-              if (this.repliesSpacer > 0) {
-                Blank().height(this.repliesSpacer)
-              }
-            }
-            .width('100%').constraintSize({ minHeight: '100%' }).justifyContent(FlexAlign.Start).padding({ bottom: 10 })
-          }
-            .scrollBar(BarState.Off)
-        .width('100%')
-        .layoutWeight(1)
-          .onAreaChange((_o: Area, a: Area) => {
-            const h = a.height as number;
-            if (h > 0) this._scrollViewportH = h;
-          })
-          // 不能 expandSafeArea(BOTTOM)：否则 Scroll 会延伸进系统导航条区域，
-          // 底部回复栏浮在上面，最后一条回复滚不到它上方。
-          .backgroundColor(pageBg(this.isDark))
-          .edgeEffect(EdgeEffect.None)
-          .onReachEnd(() => {
-            if (this.hasMore && !this.loadingMore) {
-              void this.loadMore();
-            }
-          })
-          .onScroll(() => {
-            const newY = this.scroller.currentOffset().yOffset;
-            const delta = newY - this.lastScrollY;
-            if (delta > 5 && this.showBottomBar) {
-              animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = false; });
-            } else if (delta < -5 && !this.showBottomBar) {
-              animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = true; });
-            }
-    if (this.hideOnScroll && !this.showReply) {
-      // 吧名行（showForumBar）此前也是直接赋值、没有动画，
-      // 且和底部栏各自用 delta>5 的阈值快速切换时互相打架。
-      const action = decideHeaderAction(delta, !this.showForumBar);
-      if (action === 'collapse' && this.showForumBar && newY > 40) {
-        animateTo(HEADER_COLLAPSE_ANIM, () => { this.showForumBar = false; });
-      } else if (action === 'expand' && !this.showForumBar) {
-        animateTo(HEADER_EXPAND_ANIM, () => { this.showForumBar = true; });
+      if (!this.forumPillVisible) {
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
       }
     }
-            this.lastScrollY = newY;
-            this.scrollTop = newY;
-            this.showFixedBar = this.scrollTop >= this.contentAboveHeight;
-            this.updateCurrentVisiblePid(newY);
-          })
-            }
-        }
-        .alignContent(Alignment.TopStart)
-.width('100%')
-        .layoutWeight(1)
-        // 液态玻璃：与首页底部导航条完全同一套参数
-        .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-        .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(liquidGlassEffect(0.5, this.headerAlpha))
-        .borderRadius(24)
-        // 不对称描边：仅上边缘更亮（左右与页面齐平，不显示侧边高光）
-        .border({ width: { top: 1.4, bottom: 0.8 }, color: liquidGlassEdge(this.isDark, 0.5, this.headerAlpha) })
-        .shadow({ radius: 10, color: glassTintShadow(this.primaryColor, this.isDark, this.headerAlpha), offsetY: 3 })
+  }
+
+  /**
+   * 「只看楼主 / 正序倒序」操作条：方向与吧名胶囊相反——向下滚动（看新内容，delta > 0）
+   * 累计超过 8vp 就展开并常驻；向上快速滚动累计超过 40vp 收起；回到顶部无条件展开。
+   * 受「上滑隐藏顶栏」开关控制。收起会让内容高度变化（-46），切换后 240ms 内忽略 delta，
+   * 避免 offset 回弹被当成反向滚动。
+   */
+  private onActionBarScroll(offsetY: number, delta: number, bigJump: boolean): void {
+    if (!this.hideOnScroll) {
+      this._actionBarAcc = 0;
+      if (!this.actionBarVisible) {
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
       }
+      return;
+    }
+    if (offsetY <= 4) {
+      this._actionBarAcc = 0;
+      if (!this.actionBarVisible) {
+        this._actionBarToggleTs = Date.now();
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
+      }
+      return;
+    }
+    if (bigJump || this.scroller.isAtEnd() || Date.now() - this._actionBarToggleTs < 240) {
+      this._actionBarAcc = 0;
+      return;
+    }
+    if ((delta > 0 && this._actionBarAcc < 0) || (delta < 0 && this._actionBarAcc > 0)) {
+      this._actionBarAcc = 0;
+    }
+    this._actionBarAcc += delta;
+    if (this._actionBarAcc > 8 && !this.actionBarVisible) {
+      // 向下滚动（下拉看新内容）：展开并常驻
+      this._actionBarAcc = 0;
+      this._actionBarToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
+    } else if (this._actionBarAcc < -40 && this.actionBarVisible) {
+      // 向上快速滚动：收起，给正文腾出空间
+      this._actionBarAcc = 0;
+      this._actionBarToggleTs = Date.now();
+      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = false; });
+    }
+  }
 
-      BackToTopButton({
-        scrollTop: $scrollTop,
-        onTopClick: () => { this.scroller.scrollEdge(Edge.Top); }
-      })
+  private resolveSubAuthorLevel(sub: Dict): number {
+    const a = sub.author as Dict;
+    if (a) {
+      const lv = Number(a.level_id || (a.user_growth as Dict)?.level_id || 0);
+      if (lv > 0) return lv;
+    }
+    const direct = Number(sub.level_id || sub.author_level || 0);
+    if (direct > 0) return direct;
+    const authorId = Number(sub.author_id || (sub.author as Dict)?.id || 0);
+    if (authorId > 0 && this._userMap.has(authorId)) {
+      const u = this._userMap.get(authorId) as Dict;
+      return Number(u.level_id || (u.user_growth as Dict)?.level_id || 0);
+    }
+    return 0;
+  }
 
-      if (this.showBottomBar) {
-        Row() {
-          Stack() {
-            Canvas(this.liquidCtx)
-              .width('100%')
-              .height('100%')
-              .hitTestBehavior(HitTestMode.None)
-            Row() {
-              Row() {
-                Image($r('app.media.ic_forum')).width(Math.round(18 * this.fontScale)).height(Math.round(18 * this.fontScale)).fillColor(textSecondary(this.isDark))
-                Text(' 说点什么...').fontFamily(this.appFontFamily).fontSize(16 * this.fontScale).fontColor(textSecondary(this.isDark))
-              }
-              .padding({ left: 16 }).layoutWeight(1)
-                // 用 onTouch 自行判定：手指按下后位移超过阈值即视为滑动/回弹，
-                // 不触发回复窗口。否则快速拖动列表时的惯性回弹会被 onClick 捕获，
-                // 把「说点什么...」栏当成点击，弹出回复面板遮住内容。
-                .onTouch((e: TouchEvent): void => {
-                  const t = e.touches && e.touches.length > 0 ? e.touches[0] : (e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : undefined);
-                  if (!t) { return; }
-                  if (e.type === TouchType.Down) {
-                    this._replyBarTouchX = t.x;
-                    this._replyBarTouchY = t.y;
-                    this._replyBarMoved = false;
-                  } else if (e.type === TouchType.Move) {
-                    if (Math.abs(t.x - this._replyBarTouchX) > 8 || Math.abs(t.y - this._replyBarTouchY) > 8) {
-                      this._replyBarMoved = true;
+  private subFloorNo(sub: Dict): number {
+    return Number(sub.floor || sub.post_no || sub.floor_no || 0);
+  }
+
+  private formatSubTime(sub: Dict): string {
+    const ts = Number(sub.time || sub.create_time || sub.createTime || 0);
+    if (!ts) return '';
+    return this.formatUnixTime(ts);
+  }
+
+  private isSubFromThreadAuthor(sub: Dict): boolean {
+    const authorId = Number(sub.author_id || (sub.author as Dict)?.id || 0);
+    const lzId = Number(this.threadData?.authorId || this.threadData?.author_id || 0);
+    return authorId > 0 && authorId === lzId;
+  }
+
+  /** 楼中楼作者是否就是所在楼层的层主（楼主优先，不重复标记） */
+  private isSubFromFloorAuthor(post: Dict, sub: Dict): boolean {
+    if (this.isSubFromThreadAuthor(sub)) return false;
+    const subUid = Number(sub.author_id || (sub.author as Dict)?.id || 0);
+    const postUid = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
+    return subUid > 0 && subUid === postUid;
+  }
+
+  private replyBarName(): string {
+    if (this.replyHint.length > 0) return this.replyHint.replace('回复 ', '');
+    return '';
+  }
+
+  build() {
+    HdsNavDestination() {
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column()
+          .width('100%').height('100%')
+          .backgroundColor(this.col().bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+        Column() {
+          if (this.loading) {
+            LoadingState({ message: '加载中...' })
+          } else if (this.error.length > 0) {
+            ErrorState({ message: this.error, onRetryAction: (): void => { void this.loadThread(); } })
+          } else {
+            Stack({ alignContent: Alignment.Bottom }) {
+              PullToRefresh({
+                scroller: this.scroller,
+                reduceEffects: this.reduceEffects,
+                isRefreshing: this.isRefreshing,
+                onRefresh: (): void => { this.isRefreshing = true; },
+                onTimeout: (): void => { this.isRefreshing = false; }
+              }) {
+                Scroll(this.scroller) {
+                  Column() {
+                    // 顶部只留状态栏高度：用页面底色，不再是一块白
+                    Column()
+                      .width('100%')
+                      .height(this.forumPillPinTop())
+                      .backgroundColor(this.col().bg)
+
+                      if (this.forumName.length > 0) {
+                        // 收起时高度归 0 + clip(true)：Text 超出部分被裁掉，标题随之上移，不留 36vp 空洞
+                        Row() {
+                          // 左：返回
+                          Stack({ alignContent: Alignment.Center }) {
+                            Image($r('app.media.ic_arrow_back'))
+                              .width(18).height(18)
+                              .fillColor(this.col().ink2)
+                          }
+                          .width(32).height(32)
+                          .onClick(() => {
+                            if (this.threadMenuShow) {
+                              this.threadMenuShow = false;
+                            } else if (this.showReply) {
+                              this.closeReplyWindow();
+                            } else {
+                              this.askUpdateCollectFloor();
+                            }
+                          })
+                          Blank()
+                          if (this.forumPillVisible) {
+                            this.forumPillChip(false)
+                          }
+                          Blank()
+                          // 右：页码，避免只剩一个孤零零的 1/2
+                          Text(String(this.page) + '/' + String(Math.max(this.totalPage, 1)) + ' 页')
+                            .fontFamily(this.appFontFamily)
+                            .fontSize(this.ty().caption)
+                            .fontColor(this.col().ink3)
+                            .maxLines(1)
+                        }
+                        .width('100%')
+                        .height(this.forumPillVisible ? 36 : 0)
+                        .opacity(this.forumPillVisible ? 1 : 0)
+                        .clip(true)
+                        .hitTestBehavior(this.forumPillVisible ? HitTestMode.Default : HitTestMode.None)
+                        .padding({ left: 12, right: 16 })
+                        .margin({ top: 2, bottom: 8 })
+                        .alignItems(VerticalAlign.Center)
+                        .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+                      }
+                    Column() {
+
+                      Text(String(this.threadData?.title || ''))
+                        .fontFamily(this.appFontFamily).fontSize(this.ty().display).lineHeight(this.ty().lhDisplay)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(this.col().ink)
+                        .width('100%')
+
+                      if (this.threadData) {
+                        Row() {
+                          Avatar({ portrait: buildPortraitUrl(String(this.threadData!.authorPortrait || '')), avatarSize: 36, defaultName: String(this.threadData!.authorName || '') })
+                            .onClick(() => {
+                              if (Number(this.threadData!.authorId || 0) > 0) {
+                                NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(this.threadData!.authorId) });
+                              }
+                            })
+                          Column() {
+                            Row() {
+                              Text(String(this.threadData!.authorName || ''))
+                                .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+                                .fontColor(this.col().ink)
+                                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                              if (Number(this.threadData!.authorLevel || 0) > 0) {
+                                Text('Lv.' + String(Number(this.threadData!.authorLevel)))
+                                  .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+                                  .fontColor(lumenLevelFg(Number(this.threadData!.authorLevel), this.isDark))
+                                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                                  .backgroundColor(lumenLevelBg(Number(this.threadData!.authorLevel), this.isDark))
+                                  .borderRadius(4)
+                                  .margin({ left: 6 })
+                              }
+                              Blank()
+                            }
+                            .width('100%')
+                            Row() {
+                              Text(this.formatUnixTime(Number(this.threadData!.createTime || 0)))
+                                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                                .fontColor(this.col().ink3)
+                              Text(' · 1F')
+                                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                                .fontColor(this.col().ink3)
+                              if (this.threadData!.authorIp) {
+                                Text(' · ' + String(this.threadData!.authorIp))
+                                  .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                                  .fontColor(this.col().ink3)
+                              }
+                            }
+                            .width('100%')
+                            .margin({ top: 2 })
+                          }
+                          .layoutWeight(1)
+                          .margin({ left: 10 })
+                          .alignItems(HorizontalAlign.Start)
+                        }
+                        .width('100%')
+                        .alignItems(VerticalAlign.Center)
+                        .margin({ top: 14 })
+                      }
+
+                      Divider().height(0.5).color(this.col().line).margin({ top: 16, bottom: 12 })
+
+                      if (this.threadData?.content) {
+                        if (this.isThreadAuthorBlocked()) {
+                          Column() {
+                            Text('楼主内容已被屏蔽')
+                              .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                              .fontColor(this.col().ink3)
+                              .width('100%').padding(16).textAlign(TextAlign.Center)
+                            Text(this.revealBlockedBody ? '收起' : '展开查看')
+                              .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+                              .fontColor(this.col().accentInk)
+                              .padding({ top: 2, bottom: 6 })
+                              .onClick(() => { this.toggleBlockedBody(); })
+                            LumenCollapse({ expanded: this.revealBlockedBody, duration: LUMEN_DUR_BASE }) {
+                              Column() {
+                                PbContentRender({ contents: this.threadData!.content as Dict[], allImageUrls: this.allThreadImageUrls, allImageStartIndex: 0, threadId: this.threadId, forumId: this.forumId, forumName: this.forumName })
+                              }
+                              .width('100%')
+                            }
+                          }
+                          .width('100%')
+                          .alignItems(HorizontalAlign.Center)
+                        } else {
+                          Column() {
+                            if (this.shouldClampThreadBody()) {
+                              if (this.expandThreadBody) {
+                                // 展开：不再套折叠容器、不加高度限制，正文按内容自然高度完整显示
+                                Column() {
+                                  this.threadBodyContent()
+                                }
+                                .width('100%')
+                              } else {
+                                // 收起：只保留 172vp 预览高度，超出部分裁掉
+                                Column() {
+                                  this.threadBodyContent()
+                                }
+                                .width('100%')
+                                .height(172)
+                                .clip(true)
+                              }
+                              Row() {
+                                Text(this.expandThreadBody ? '收起' : '展开全文')
+                                  .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+                                  .fontColor(this.col().accentInk)
+                                Text(this.expandThreadBody ? ' ↑' : ' ↓')
+                                  .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                                  .fontColor(this.col().ink3)
+                              }
+                              .height(34)
+                              .padding({ left: 12, right: 12 })
+                              .borderRadius(17)
+                              .backgroundColor(this.col().accentWeak)
+                              .margin({ top: 6, bottom: 2 })
+                              .onClick(() => { this.toggleThreadBody(); })
+                            } else {
+                              this.threadBodyContent()
+                            }
+                          }
+                          .width('100%')
+                          .alignItems(HorizontalAlign.Start)
+                        }
+                      }
+
+                      if (this.pollInfo) {
+                        PollCard({
+                          pollInfo: this.pollInfo as Dict,
+                          onVote: (ids: number[]) => { void this.submitPollVote(ids); }
+                        })
+                      }
                     }
-                  } else if (e.type === TouchType.Up) {
-                    if (this._replyBarMoved) { this._replyBarMoved = false; return; }
-                    this.openMainThreadReply();
+                    .width('calc(100% - 40vp)')
+                    .padding({ left: 20, right: 20, top: 20, bottom: 16 })
+                    .backgroundColor(this.col().surface)
+                    .borderRadius(24)
+                    .margin({ left: 20, right: 20 })
+
+                    Column() {
+                      this.actionBarRow(true)
+                    }
+                    .width('100%')
+                    // 向上快速滚动收起：高度 46 → 0 并裁剪，收起后不占位也不响应点击
+                    .height(this.actionBarVisible ? 46 : 0)
+                    .clip(true)
+                    .opacity(this.actionBarVisible ? 1 : 0)
+                    .hitTestBehavior(this.actionBarVisible ? HitTestMode.Default : HitTestMode.None)
+                    .padding({ left: 16, right: 16 })
+                    .margin({ top: 2, bottom: 2 })
+                    .onAreaChange((_o: Area, a: Area) => {
+                      const gy = a.globalPosition.y as number;
+                      const y = gy + this.scroller.currentOffset().yOffset;
+                      if (y > 0) this._actionsY = y;
+                    })
+
+                    if (this.canLoadPrev && !this.jumpHintFloor) {
+                      Row() {
+                        Text(this.loadingPrev ? '正在加载上一页…' : '查看之前的楼层')
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                          .fontColor(this.col().accentInk)
+                        Blank()
+                        if (!this.loadingPrev) {
+                          Text('↑ 点击加载')
+                            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                            .fontColor(this.col().ink3)
+                        }
+                      }
+                      .width('100%').height(38).padding({ left: 16, right: 16 })
+                      .margin({ left: 16, right: 16, bottom: 8 })
+                      .backgroundColor(this.col().accentWeak)
+                      .borderRadius(12)
+                      .onClick(() => {
+                        if (!this.loadingPrev) {
+                          void this.loadPrevPage();
+                        }
+                      })
+                    }
+                    if (this.jumpHintFloor > 0) {
+                      Row() {
+                        Text(this.jumpBusy ? '正在定位…' : ('跳转到第 ' + this.jumpHintFloor + ' 楼'))
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                          .fontColor(this.col().accentInk)
+                        Blank()
+                        if (!this.jumpBusy) {
+                          Text('点击前往 ↓')
+                            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                            .fontColor(this.col().ink3)
+                        }
+                      }
+                      .width('100%').height(38).padding({ left: 16, right: 16 })
+                      .margin({ left: 16, right: 16, bottom: 8 })
+                      .backgroundColor(this.col().accentWeak)
+                      .borderRadius(12)
+                      .onClick(() => {
+                        if (!this.jumpBusy) {
+                          this.doJumpToTargetPage();
+                        }
+                      })
+                    }
+
+                    Column() {
+                      ForEach(Array.isArray(this.posts) ? this.posts : [], (post: Dict, index: number) => {
+                        Column() {
+                          this.postItem(post)
+                        }
+                        .margin({ bottom: 4 })
+                        .backgroundColor(this.highlightPid > 0 && this.highlightPid === this.subPostPid(post)
+                          ? withAlpha(this.col().accent, this.isDark ? 0.16 : 0.10)
+                          : Color.Transparent)
+                        .borderRadius(18)
+                        .transition(lumenEnterEffect(lumenStaggerDelay(index)))
+                        .onAreaChange((_o: Area, a: Area) => {
+                          const key = Number(post.id || post.pid || 0);
+                          if (key > 0) {
+                            const info = this._postPosMap.get(key) || new PostPosInfo();
+                            const gy = a.globalPosition.y as number;
+                            const h = a.height as number;
+                            info.y = gy + this.scroller.currentOffset().yOffset;
+                            info.h = h;
+                            this._postPosMap.set(key, info);
+                          }
+                        })
+                      })
+
+                      if (this.hasMore) {
+                        Row() {
+                          if (this.loadingMore) {
+                            RefreshAnimation({ refreshing: true, gearSize: 22, color: this.col().accent, text: '加载中...' })
+                          } else {
+                            Text('加载更多…')
+                              .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                              .fontColor(this.col().ink3)
+                              .padding({ top: 10, bottom: 10 })
+                              .onClick(() => { void this.loadMore(); })
+                          }
+                        }
+                        .width('100%').justifyContent(FlexAlign.Center).padding(12)
+                      } else if (this.posts.length > 0) {
+                        Text('—— 到底了 ——')
+                          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                          .fontColor(this.col().ink3)
+                          .width('100%').textAlign(TextAlign.Center)
+                          .padding({ left: 24, right: 24, top: 16, bottom: 6 })
+                      }
+
+                      Blank().height(84 + this.bottomInset)
+                    }
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 12, bottom: 4 })
+                    .onAreaChange((_o: Area, a: Area) => {
+                      const h = a.height as number;
+                      if (h > 0) this._replyAreaH = h;
+                    })
+
+                    if (this.repliesSpacer > 0) {
+                      Blank().height(this.repliesSpacer)
+                    }
+                  }
+                  .width('100%')
+                  .constraintSize({ minHeight: '100%' })
+                  .justifyContent(FlexAlign.Start)
+                }
+                .scrollBar(BarState.Off)
+                .width('100%')
+                .layoutWeight(1)
+                .onAreaChange((_o: Area, a: Area) => {
+                  const h = a.height as number;
+                  if (h > 0) this._scrollViewportH = h;
+                })
+                .backgroundColor(this.col().bg)
+                .edgeEffect(EdgeEffect.None)
+                .onReachEnd(() => {
+                  if (this.hasMore && !this.loadingMore) {
+                    void this.loadMore();
                   }
                 })
-                if (!this.showMenu) {
-                  Column() {
-                    if (this.isCollected) {
-                      Image($r('app.media.ic_star')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor('#FFAA00')
-                    } else {
-                      Image($r('app.media.ic_star_outline')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor(textSecondary(this.isDark))
+                .onScroll(() => {
+                  const newY = this.scroller.currentOffset().yOffset;
+                  const delta = newY - this.lastScrollY;
+                  // 程序化滚动（翻页前插补偿 / 跳楼 / 回顶）单帧位移远大于手势滑动，不参与胶囊的方向判断
+                  const bigJump = Math.abs(delta) > 200;
+                  if (delta > 5 && this.showBottomBar) {
+                    animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = false; });
+                  } else if (delta < -5 && !this.showBottomBar) {
+                    animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = true; });
+                  }
+                  // 吧名胶囊：随滚动显隐，不再吸顶常驻。
+                  // 1) 上滑（offset 增大）累计 > 40vp：收起 → 高度 0 / 透明，把模糊区让给正文；
+                  // 2) 下拉（offset 减小）累计 < -8vp 或回顶（y <= 4）：放出来，漂浮副本落在模糊区下方（topInset + 56）；
+                  // 3) 已触底 / 程序化跳转 / 刚切换过：高度变化会让 offset 被 clamp 回弹成假「下拉」，跳过方向判断。
+                  if (!this.hideOnScroll) {
+                    this._pillScrollAcc = 0;
+                    if (!this.forumPillVisible) {
+                      this._pillToggleTs = Date.now();
+                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
+                    }
+                  } else if (newY <= 4) {
+                    this._pillScrollAcc = 0;
+                    if (!this.forumPillVisible) {
+                      this._pillToggleTs = Date.now();
+                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
+                    }
+                  } else if (bigJump || this.scroller.isAtEnd() || Date.now() - this._pillToggleTs < 240) {
+                    this._pillScrollAcc = 0;
+                  } else {
+                    // 方向反转先把累计位移清零，避免来回滑时正负抵消迟迟不触发
+                    if ((delta > 0 && this._pillScrollAcc < 0) || (delta < 0 && this._pillScrollAcc > 0)) {
+                      this._pillScrollAcc = 0;
+                    }
+                    this._pillScrollAcc += delta;
+                    if (this._pillScrollAcc > 40 && this.forumPillVisible) {
+                      this._pillScrollAcc = 0;
+                      this._pillToggleTs = Date.now();
+                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = false; });
+                    } else if (this._pillScrollAcc < -8 && !this.forumPillVisible) {
+                      this._pillScrollAcc = 0;
+                      this._pillToggleTs = Date.now();
+                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
                     }
                   }
-                  .margin({ right: 14 }).alignItems(HorizontalAlign.Center).height(44).justifyContent(FlexAlign.Center)
-                  .onClick(() => { void this.toggleCollect(); })
-                  Image($r('app.media.ic_target')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor(textSecondary(this.isDark)).margin({ right: 16 })
-                    .onClick(() => this.showJumpDialog())
-                  Stack({ alignContent: Alignment.Center }) {
-                    if (this.liked) {
-                      Image($r('app.media.ic_favorite')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor('#FF4444')
-                    } else {
-                      Image($r('app.media.ic_favorite')).width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale)).fillColor(textSecondary(this.isDark)).opacity(0.5)
-                    }
-                    if (this.likeCount > 0) {
-                      Text(this.formatCount(this.likeCount))
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(9 * this.fontScale)).fontColor('#FFFFFF').fontWeight(FontWeight.Bold)
-                        .padding({ left: 3, right: 3, top: 1, bottom: 1 })
-                        .backgroundColor(this.liked ? '#FF4444' : textSecondary(this.isDark))
-                        .borderRadius(6)
-                        .position({ top: 6, right: -8 })
-                    }
+                  const glass = newY > 6;
+                  if (glass !== this.glassOn) this.glassOn = glass;
+                  // 操作条（只看楼主 / 正序倒序）：向下滚动显示常驻、向上快速滚动收起
+                  this.onActionBarScroll(newY, delta, bigJump);
+                  this.lastScrollY = newY;
+                  this.scrollTop = newY;
+                  this.updateCurrentVisiblePid(newY);
+                  this.updateStickyState(newY);
+                })
+              }
+
+              if (this.showBottomBar && !this.immersiveMode) {
+                LumenReplyBar({
+                  isDark: this.isDark,
+                  avatarUrl: this.accountAvatar(),
+                  hint: '说点什么...',
+                  atName: this.replyBarName(),
+                  bottomInset: this.bottomInset,
+                  collected: this.isCollected,
+                  liked: this.liked,
+                  replyCount: Number(this.threadData?.replyNum || this.posts.length),
+                  showLike: true,
+                  showCollect: true,
+                  showJump: true,
+                  showShare: false,
+                  showImage: false,
+                  showEmoji: false,
+                  showSend: false,
+                  onTap: (): void => { this.openMainThreadReply(); },
+                  onLike: (): void => { void this.toggleLike(); },
+                  onCollect: (): void => { void this.toggleCollect(); },
+                  onJumpPage: (): void => { this.showJumpDialog(); },
+                  showMore: true,
+                  onMore: (): void => {
+                    this.showReply = false;
+                    this.showJump = false;
+                    this.threadMenuShow = true;
                   }
-                  .margin({ right: 16 }).height(44)
-                  .onClick(() => { void this.toggleLike(); })
-                  Image($r('app.media.ic_more_vert')).width(Math.round(26 * this.fontScale)).height(Math.round(26 * this.fontScale)).fillColor(textSecondary(this.isDark)).margin({ right: 14 })
-                    .onClick(() => {
-                      if (!AccountManager.getInstance().isLoggedIn()) { NavigationHelper.navigate('pages/login/LoginPage'); return; }
-                      const account = AccountManager.getInstance().getCurrentAccountSync();
-                      this.isThreadAuthor = !!(account && this.threadData && Number(this.threadData.authorId) === account.uid);
-                      this.showMenu = true;
-                    })
-                }
+                })
+              }
+
+              BackToTopButton({
+                scrollTop: $scrollTop,
+                onTopClick: () => { this.scroller.scrollEdge(Edge.Top); }
+              })
             }
-            .height(50)
             .width('100%')
+            .height('100%')
           }
-          .height(50)
+        }
+        .width('100%').height('100%').justifyContent(FlexAlign.Start)
+
+        if (this.loadingMore) {
+          Column() {
+            GearCycle({ gearSize: 36, color: this.col().accent, refreshing: true })
+          }
           .width('100%')
-          .onTouch((event: TouchEvent) => this.handleBarTouch(event))
-          .backgroundColor(this.headerAlpha === 0 ? Color.Transparent : withAlpha(blendWithBg(this.secondaryColor, 0.18, this.isDark, '#1E1E1E'), Math.max(0.5, this.headerAlpha / 100)))
-          .backdropBlur(this.headerAlpha > 0 ? 60 : 0)
-          .borderRadius(24)
-          .clip(true)
-          .border({ width: 1, color: blendWithBg(this.secondaryColor, 0.35, this.isDark, '#1E1E1E') })
-          .shadow({ radius: 12, color: this.isDark ? '#40000000' : '#20000000', offsetY: 6 })
-          .onAreaChange((_old: Area, newArea: Area) => {
-            const w = newArea.width as number;
-            if (w > 0 && Math.abs(w - this.barWidth) > 0.5) {
-              this.barWidth = w;
-            }
-          })
+          .position({ bottom: 100, left: 0, right: 0 })
+          .zIndex(10)
         }
-        .width('100%')
-        .padding({ left: 32, right: 32, bottom: 12 })
-        .width('100%')
-        .position({ bottom: 0 })
-        .transition(TransitionEffect.translate({ y: 80 }).combine(TransitionEffect.opacity(0)))
-      }
 
-      if (this.loadingMore) {
-        Column() {
-          GearCycle({ gearSize: 40, color: darkenColor(this.primaryColor, 0.2), refreshing: true })
-        }
-        .width('100%')
-        .position({ bottom: 100, left: 0, right: 0 })
-        .zIndex(10)
-      }
-
-      if (this.showMenu) {
-        Column() {
-          Column()
-            .width('100%').layoutWeight(1)
-            .onClick(() => { this.showMenu = false; })
-          Column() {
-            Row() {
-              Text('分享').fontFamily(this.appFontFamily).fontSize(15).fontColor(textPrimary(this.isDark))
-            }
-            .height(44).padding({ left: 16, right: 16 })
-            .onClick(() => { this.shareThread(); this.showMenu = false; })
-            Divider().height(0.75).color(dividerColor(this.isDark))
-            Row() {
-              Text('复制链接').fontFamily(this.appFontFamily).fontSize(15).fontColor(textPrimary(this.isDark))
-            }
-            .height(44).padding({ left: 16, right: 16 })
-            .onClick(() => { this.copyLink(); this.showMenu = false; })
-            Divider().height(0.75).color(dividerColor(this.isDark))
-            Row() {
-              Text('举报').fontFamily(this.appFontFamily).fontSize(15).fontColor(textPrimary(this.isDark))
-            }
-            .height(44).padding({ left: 16, right: 16 })
-            .onClick(() => { this.reportThread(); this.showMenu = false; })
-            if (this.isThreadAuthor) {
-              Divider().height(0.75).color(dividerColor(this.isDark))
-              Row() {
-                Text('删除').fontFamily(this.appFontFamily).fontSize(15).fontColor('#FF4444')
-              }
-              .height(44).padding({ left: 16, right: 16 })
-              .onClick(() => {
-                this.showMenu = false;
-                promptAction.showToast({ message: '正在删除...', duration: 1500 });
-                void this.deleteOwnThread();
-              })
-            }
+        // 吧名胶囊漂浮副本：内联那行滚出视口后，在模糊区下方（topInset + 56）补一条同样的胶囊。
+        // 只随滚动方向显隐（上滑收起、下拉 / 回顶显示），不做模糊区内的吸顶常驻；
+        // 隐藏时高度归 0 + 透明 + 不参与点击，避免压住正文。
+        if (this.forumName.length > 0 && !this.loading && this.error.length === 0 &&
+          !this.showReply && !this.showJump && !this.threadMenuShow && !this.menuShow) {
+          Row() {
+            this.forumPillChip(true)
           }
-          .backgroundColor(cardBg(this.isDark)).borderRadius(12)
-          .shadow({ radius: 16, color: shadowColor(this.isDark), offsetY: 8 })
-          .margin({ right: 46, bottom: 12 })
-          .width(160)
+          .width('100%')
+          .height(this.forumPillShown() ? 34 : 0)
+          .clip(true)
+          .opacity(this.forumPillShown() ? 1 : 0)
+          .justifyContent(FlexAlign.Center)
+          .position({ top: this.forumPillFloatTop(), left: 0 })
+          .zIndex(7)
+          .hitTestBehavior(this.forumPillShown() ? HitTestMode.Transparent : HitTestMode.None)
+          .animation({ duration: 200, curve: Curve.FastOutSlowIn })
         }
-        .width('100%').height('100%')
-        .position({ x: 0, y: 0 })
-        .alignItems(HorizontalAlign.End)
-        .padding({ bottom: 76 })
-        .backgroundColor('#33000000')
-      }
 
-      if (this.showJump) {
-        Column() {
-          Column()
-            .width('100%').layoutWeight(1)
-            .onClick(() => { this.showJump = false; })
+        // 上滑吸顶：胶囊操作条滚过顶栏后钉在顶栏下方。
+        // 只用透明底 + 底部 0.5 细线，不再铺页面底色和背景模糊，避免遮挡下方内容。
+        if (this.stickyActions && this.actionBarVisible && !this.loading && this.error.length === 0 &&
+          !this.showReply && !this.showJump && !this.threadMenuShow && !this.menuShow) {
           Column() {
-            TextInput({ text: this.jumpPageText, placeholder: this.page + '/' + this.totalPage + ' 输入页码' })
-              .width('100%').height(40).backgroundColor(pageBg(this.isDark)).borderRadius(20).padding({ left: 16 })
-              .onChange((v: string) => { this.jumpPageText = v; })
-              .type(InputType.Number)
-            Button('跳转').width('100%').height(36)
-              .backgroundColor(this.primaryColor).fontColor('#FFFFFF').borderRadius(18).margin({ top: 8 })
-              .onClick(() => { this.doJumpPage(); })
-          }.padding({ left: 16, right: 16, top: 12, bottom: 16 }).width('100%').backgroundColor(cardBg(this.isDark))
+            this.actionBarRow(true)
+          }
+          .width('100%')
+          .height(46)
+          .padding({ left: 16, right: 16 })
+          .position({ top: this.stickyActionsPinTop(), left: 0 })
+          .zIndex(6)
+          .transition(TransitionEffect.opacity(0).animation({ duration: lumenDur(LUMEN_DUR_BASE), curve: Curve.FastOutSlowIn }))
         }
-        .width('100%').height('100%')
-        .position({ bottom: this.keyboardHeight })
-      }
 
-      if (this.showReply && this.showRiskWarning) {
-        Column() {
+        // 顶栏三点：本帖操作面板（分享 / 举报 / 跳楼层 / 沉浸）
+        if (this.threadMenuShow) {
           Column()
-            .width('100%').layoutWeight(1)
-            .onClick(() => { this.showReply = false; this.showRiskWarning = false; })
+            .width('100%').height('100%')
+            .backgroundColor(this.isDark ? 'rgba(0,0,0,0.50)' : 'rgba(7,12,18,0.34)')
+            .zIndex(19)
+            .onClick(() => { this.threadMenuShow = false; })
           Column() {
-            Row() {
-              Text('回复').fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontWeight(FontWeight.Bold)
-              Blank()
-              Button('取消').fontColor(textSecondary(this.isDark)).backgroundColor('transparent').onClick(() => { this.showReply = false; this.showRiskWarning = false; })
-            }.padding({ left: 12, right: 12, top: 8, bottom: 4 }).width('100%')
+            this.moreMenu()
+          }
+          .position({ bottom: 88 + this.bottomInset, right: 46 })
+          .zIndex(20)
+        }
+
+        if (this.showJump) {
+          Column() {
+            Column()
+              .width('100%').layoutWeight(1)
+              .onClick(() => { this.showJump = false; })
             Column() {
+              Text('跳转到 ' + this.page + '/' + Math.max(this.totalPage, 1) + ' 页')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                .fontColor(this.col().ink2)
+                .margin({ bottom: 8 })
+              TextInput({ text: this.jumpPageText, placeholder: '输入页码' })
+                .width('100%').height(42)
+                .backgroundColor(this.col().surface2).borderRadius(14)
+                .padding({ left: 14 })
+                .fontColor(this.col().ink)
+                .placeholderColor(this.col().ink3)
+                .onChange((v: string) => { this.jumpPageText = v; })
+                .type(InputType.Number)
               Row() {
-                Image($r('app.media.ic_warning')).width(Math.round(18 * this.fontScale)).height(Math.round(18 * this.fontScale)).fillColor('#FF4444')
-                Text('风险提示').fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontWeight(FontWeight.Bold).fontColor('#FF4444').margin({ left: 4 })
+                Text('跳转')
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Medium)
+                  .fontColor(this.isDark ? '#08221F' : '#FFFFFF')
               }
-              Text('第三方客户端可能导致账号被封禁，请谨慎使用！')
-    .fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textSecondary(this.isDark))
-              Row() {
-                Checkbox().select(this.riskNeverAgainChecked)
-                  .onChange((v: boolean) => { this.riskNeverAgainChecked = v; })
-                Text('不再提示').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(textSecondary(this.isDark)).margin({ left: 6 })
-              }
-              .margin({ top: 8 })
-              .onClick(() => { this.riskNeverAgainChecked = !this.riskNeverAgainChecked; })
+              .width('100%').height(40).justifyContent(FlexAlign.Center)
+              .backgroundColor(this.col().accent).borderRadius(20).margin({ top: 10 })
+              .onClick(() => { this.doJumpPage(); })
             }
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-            .width('100%')
-            .backgroundColor('#FFF0F0')
-            .borderRadius(12)
-            Button('同意并继续').width('100%').height(44)
-              .backgroundColor(this.primaryColor).fontColor('#FFFFFF').borderRadius(22).margin({ top: 8 })
-              .onClick(() => {
-                if (this.riskNeverAgainChecked) {
-                  PreferencesManager.getInstance().putBoolean('reply_risk_agreed', true);
-                }
-                this.agreeToRisk = true;
-                this.showRiskWarning = false;
-              })
-          }.padding({ left: 16, right: 16, top: 8, bottom: 8 }).width('100%').backgroundColor(blendWithBg(this.primaryColor, 0.15, this.isDark))
+            .padding({ left: 20, right: 20, top: 16, bottom: 16 + this.bottomInset })
+            .width('100%').backgroundColor(this.col().surface)
+            .borderRadius({ topLeft: 26, topRight: 26 })
+          }
+          .width('100%').height('100%')
+          .position({ bottom: this.keyboardHeight })
         }
-        .width('100%').height('100%')
-        .position({ bottom: 0 })
-      } else if (this.showReply) {
-        Column() {
+
+        if (this.showReply) {
+          Column()
+            .width('100%').height('100%')
+            .backgroundColor(this.isDark ? 'rgba(0,0,0,0.58)' : 'rgba(7,12,18,0.42)')
+            .backdropBlur(8)
+            .transition(TransitionEffect.opacity(0).animation({ duration: LUMEN_DUR_BASE, curve: Curve.FastOutSlowIn }))
+            .onClick(() => { this.closeReplyWindow(); })
+        }
+
+        if (this.showReply && this.showRiskWarning) {
           Column() {
+            Row()
+              .width(36).height(4).borderRadius(2)
+              .backgroundColor(this.col().line2)
+              .margin({ top: 8, bottom: 14 })
             Row() {
-              Text(this.replyHint || '回复本帖').fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontWeight(FontWeight.Medium).fontColor(textPrimary(this.isDark))
+              Text('风险提示')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Bold)
+                .fontColor(this.col().coral)
               Blank()
+              Text('取消')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontColor(this.col().ink3)
+                .onClick(() => { this.showRiskWarning = false; this.showReply = false; })
             }
-            .width('100%').padding({ left: 0, right: 0, top: 12, bottom: 8 })
+            .width('100%')
+            Text('第三方客户端可能导致账号被封禁，请谨慎使用。')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().body).lineHeight(this.ty().lhBody)
+              .fontColor(this.col().ink2).width('100%').margin({ top: 8 })
+            Row() {
+              Checkbox().select(this.riskNeverAgainChecked)
+                .onChange((v: boolean) => { this.riskNeverAgainChecked = v; })
+              Text('不再提示')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                .fontColor(this.col().ink2)
+                .margin({ left: 6 })
+            }
+            .margin({ top: 12 })
+            .onClick(() => { this.riskNeverAgainChecked = !this.riskNeverAgainChecked; })
+            Row() {
+              Text('同意并继续')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Medium)
+                .fontColor(this.isDark ? '#08221F' : '#FFFFFF')
+            }
+            .width('100%').height(44).justifyContent(FlexAlign.Center)
+            .backgroundColor(this.col().accent).borderRadius(22).margin({ top: 16 })
+            .onClick(() => {
+              if (this.riskNeverAgainChecked) {
+                PreferencesManager.getInstance().putBoolean('reply_risk_agreed', true);
+              }
+              this.agreeToRisk = true;
+              this.showRiskWarning = false;
+            })
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20, bottom: 16 + this.bottomInset })
+          .backgroundColor(this.col().surface)
+          .borderRadius({ topLeft: 26, topRight: 26 })
+          .shadow({ radius: 30, color: lumenFloatShadow(this.isDark), offsetY: -6 })
+          .transition(lumenSheetEffect())
+          .position({ bottom: 0 })
+        } else if (this.showReply) {
+          Column() {
+            Row()
+              .width(36).height(4).borderRadius(2)
+              .backgroundColor(this.col().line2)
+              .margin({ top: 8, bottom: 12 })
+
+            Row() {
+              Text('回复 ')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontColor(this.col().ink2)
+              Text(this.replyHint.length > 0 ? '@' + this.replyHint.replace('回复 ', '') : '本帖')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+                .fontColor(this.col().accentInk)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Blank()
+              if (this.replyPostId > 0 && this.getFloorNoByPid(this.replyPostId) > 0) {
+                Text(this.getFloorNoByPid(this.replyPostId) + 'F')
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+                  .fontColor(this.col().accentInk)
+                  .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+                  .backgroundColor(this.col().accentWeak)
+                  .borderRadius(6)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
             RichEditor({ controller: this.richController })
-              .placeholder('空空如也', { font: { size: 16 }, fontColor: textTertiary(this.isDark) })
+              .placeholder('说点什么...', { font: { size: this.ty().title }, fontColor: this.col().ink3 })
               .width('100%').height(this.replyEditorH)
-              .backgroundColor(blendWithBg(this.primaryColor, 0.10, this.isDark, '#252525')).borderRadius(12)
-              .backdropBlur(20)
-              .border({ width: 1, color: blendWithBg(this.primaryColor, 0.18, this.isDark, '#2A2A2A') })
-              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-              .onReady(() => { this.richController.setTypingStyle({ fontSize: 16, fontColor: textPrimary(this.isDark) }); })
+              .backgroundColor(this.col().surface2).borderRadius(14)
+              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              .margin({ top: 12 })
+              .onReady(() => { this.richController.setTypingStyle({ fontSize: this.ty().title, fontColor: this.col().ink }); })
               .onIMEInputComplete(() => { this.replyContent = richEditorToText(this.richController); this.updateReplyEditorH(); })
               .onDeleteComplete(() => { this.replyContent = richEditorToText(this.richController); this.updateReplyEditorH(); })
               .onPaste(() => { this.replyContent = richEditorToText(this.richController); this.updateReplyEditorH(); })
@@ -1430,64 +1723,100 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
               Scroll() {
                 Row() {
                   ForEach(this.selectedImageUris, (uri: string, idx: number) => {
-                    Stack() {
+                    Stack({ alignContent: Alignment.TopEnd }) {
                       Image(uri)
-                        .width(64).height(64).borderRadius(8).objectFit(ImageFit.Cover)
-                      Image($r('app.media.ic_close')).width(14).height(14).fillColor('#FFFFFF')
-                        .width(20).height(20)
-                        .backgroundColor('rgba(0,0,0,0.5)').borderRadius(10)
-                        .align(Alignment.TopEnd)
+                        .width(64).height(64).borderRadius(10).objectFit(ImageFit.Cover)
+                      Text('×')
+                        .fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor('#FFFFFF')
+                        .width(18).height(18).textAlign(TextAlign.Center)
+                        .backgroundColor('rgba(0,0,0,0.55)').borderRadius(9)
                         .onClick(() => {
                           this.selectedImageUris = this.selectedImageUris.filter((_, i) => i !== idx);
                           this.imageUploadResults = this.imageUploadResults.filter((_, i) => i !== idx);
                         })
-                    }.width(64).height(64).margin({ right: 8 })
+                    }
+                    .width(64).height(64).margin({ right: 8 })
                   })
-                }.padding({ left: 4, right: 4 })
+                }.padding({ left: 2, right: 2 })
               }
-                .scrollBar(BarState.Off).height(76).width('100%')
+              .scrollBar(BarState.Off).height(70).width('100%').margin({ top: 8 })
             }
 
             Row() {
-              Button() {
-                Image($r('app.media.ic_emoji')).width(24).height(24)
-              }
-              .type(ButtonType.Normal)
-              .width(40).height(32)
-              .padding(0)
-              .backgroundColor(Color.Transparent)
-              .onClick(() => {
-                if (Date.now() - this._kbAdjustAt < 600) return;
-                this.toggleEmojiPanel();
-              })
-              .gesture(
-                LongPressGesture({ repeat: false, duration: 500 })
-                  .onAction(() => { this._kbAdjustAt = Date.now(); this.adjustKbExtra(10); })
-              )
-              Image($r('app.media.ic_image_add')).width(24).height(24).margin({ left: 16 }).onClick(() => { this.pickImages(); })
-              if (this.selectedImageUris.length > 0) {
-                Text(String(this.selectedImageUris.length)).fontFamily(this.appFontFamily).fontSize(12).fontColor(textAccent(this.primaryColor, this.isDark))
-                  .width(18).height(18).textAlign(TextAlign.Center).backgroundColor(blendWithBg(this.primaryColor, 0.12, this.isDark)).borderRadius(9)
-                  .margin({ left: 2 })
-              }
-              Blank()
-              Text(String(this.replyContent.length) + '/10000').fontFamily(this.appFontFamily).fontSize(12).fontColor(textSecondary(this.isDark)).margin({ right: 8 })
-Text(this.uploadingImages ? '上传中...' : '发送')
-                .width(64).height(26).textAlign(TextAlign.Center)
-                .backgroundColor((this.replyContent.length > 0 || this.selectedImageUris.length > 0) && !this.uploadingImages ? blendWithWhite(this.primaryColor, 0.35) : blendWithWhite(this.primaryColor, 0.25))
-                .fontColor((this.replyContent.length > 0 || this.selectedImageUris.length > 0) && !this.uploadingImages ? '#0B2E6C' : '#8B96B4')
-                .fontSize(15).fontWeight(FontWeight.Bold).borderRadius(12)
+              SymbolGlyph($r('sys.symbol.picture'))
+                .width(22).height(22).fontSize(22).fontColor([this.col().ink2]).margin({ right: 16 })
+                .onClick(() => { void this.pickImages(); })
+              SymbolGlyph($r('sys.symbol.face_smiling'))
+                .width(22).height(22).fontSize(22)
+                .fontColor([this.showEmojiPanel ? this.col().accentInk : this.col().ink2])
                 .onClick(() => {
                   if (Date.now() - this._kbAdjustAt < 600) return;
-                  if (!this.uploadingImages && (this.replyContent.length > 0 || this.selectedImageUris.length > 0)) {
-                    this.sendReply();
-                  }
+                  this.toggleEmojiPanel();
                 })
-                .gesture(
-                  LongPressGesture({ repeat: false, duration: 500 })
-                    .onAction(() => { this._kbAdjustAt = Date.now(); this.adjustKbExtra(-10); })
-                )
-            }.width('100%').padding({ top: 4, bottom: 8 })
+              SymbolGlyph($r('sys.symbol.at'))
+                .width(22).height(22).fontSize(22)
+                .fontColor([this.col().ink2])
+                .margin({ left: 16 })
+                .onClick(() => {
+                  this.richController.addTextSpan('@', {
+                    style: { fontSize: this.ty().title, fontColor: this.col().ink }
+                  });
+                  this.replyContent = richEditorToText(this.richController);
+                })
+              if (this.selectedImageUris.length > 0) {
+                Text(String(this.selectedImageUris.length))
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().tiny)
+                  .fontColor(this.col().accentInk)
+                  .width(16).height(16).textAlign(TextAlign.Center)
+                  .backgroundColor(this.col().accentWeak).borderRadius(8)
+                  .margin({ left: 4 })
+              }
+              Blank()
+              Text('同步到主页')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.col().ink3)
+              Toggle({ type: ToggleType.Switch, isOn: this.replySyncHome })
+                .selectedColor(this.col().accent)
+                .width(42).height(24)
+                .margin({ left: 6 })
+                .onChange((v: boolean) => { this.replySyncHome = v; })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 10 })
+
+            Row() {
+              Text('取消')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+                .fontColor(this.col().ink3)
+                .padding({ top: 8, bottom: 8, right: 12 })
+                .onClick(() => {
+                  if (Date.now() - this._kbAdjustAt < 600) return;
+                  this.closeReplyWindow();
+                })
+              Blank()
+              Text(String(this.replyContent.length) + '/10000')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor(this.col().ink3)
+                .margin({ right: 10 })
+              Row() {
+                Text('发送')
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Medium)
+                  .fontColor('#FFFFFF')
+              }
+              .height(38).padding({ left: 26, right: 26 })
+              .borderRadius(19)
+              .backgroundColor((this.replyContent.length > 0 || this.selectedImageUris.length > 0) && !this.uploadingImages
+                ? this.col().accent : this.col().line2)
+              .onClick(() => {
+                if (Date.now() - this._kbAdjustAt < 600) return;
+                if (!this.uploadingImages && (this.replyContent.length > 0 || this.selectedImageUris.length > 0)) {
+                  this.sendReply();
+                }
+              })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 6 })
 
             if (this.showEmojiPanel) {
               Stack() {
@@ -1498,80 +1827,102 @@ Text(this.uploadingImages ? '上传中...' : '发送')
               }
               .width('100%')
             }
-          }.padding({ left: 16, right: 16, top: 4, bottom: 0 }).width('100%')
-            .backgroundColor(blendWithBg(this.primaryColor, 0.18, this.isDark, '#1E1E1E'))
-            .backdropBlur(35)
-            .border({ width: { top: 1 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#2A2A2A') })
-            .onAreaChange((_o: Area, a: Area) => {
-              const h = a.height as number;
-              if (h > 40) {
-                this.replyPanelH = h;
-                this.scheduleReplyScroll(350);
-              }
-            })
-        }
-        .width('100%')
-        .position({ bottom: this.keyboardHeight > 0 ? this.keyboardHeight : -this._winGapVp })
-      }
-
-      if (this.menuShow) {
-        Column() {
-          Column() {
-            Row() {
-              Image($r('app.media.ic_edit')).width(20).height(20).fillColor(this.primaryColor)
-              Text('复制').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-              Blank()
-            }
-            .width('100%').height(52).padding({ left: 20, right: 20 })
-            .onClick(() => { this.copyToClipboard(this.menuText); this.menuShow = false; })
-            Divider().height(0.75).color(dividerColor(this.isDark)).margin({ left: 52 })
-            if (AccountManager.getInstance().getCurrentAccountSync()?.uid === this.menuPostAuthorId && this.menuPostAuthorId > 0) {
-              Row() {
-                Image($r('app.media.ic_favorite')).width(20).height(20).fillColor('#FF4444')
-                Text('删除').fontFamily(this.appFontFamily).fontSize(16).fontColor('#FF4444').margin({ left: 12 })
-                Blank()
-              }
-              .width('100%').height(52).padding({ left: 20, right: 20 })
-              .onClick(() => { void this.deletePost(this.menuPostId); this.menuShow = false; })
-              Divider().height(0.75).color(dividerColor(this.isDark)).margin({ left: 52 })
-            }
-            Row() {
-              Image($r('app.media.ic_block')).width(20).height(20).fillColor(this.primaryColor)
-              Text('举报').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-              Blank()
-            }
-            .width('100%').height(52).padding({ left: 20, right: 20 })
-            .onClick(() => { this.reportPost(this.menuPostId); this.menuShow = false; })
-            Divider().height(0.75).color(dividerColor(this.isDark)).margin({ left: 52 })
-            Row() {
-              Image($r('app.media.ic_star')).width(20).height(20).fillColor(this.primaryColor)
-              Text('收藏到此楼').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-              Blank()
-            }
-            .width('100%').height(52).padding({ left: 20, right: 20 })
-            .onClick(() => { void this.bookmarkPost(this.menuPostId); this.menuShow = false; })
           }
-          .width(160)
-          .backgroundColor(cardBg(this.isDark)).borderRadius(12)
-          .shadow({ radius: 16, color: shadowColor(this.isDark), offsetY: 8 })
+          .width('100%')
+          .padding({ left: 20, right: 20, bottom: 12 + this.bottomInset })
+          .backgroundColor(this.col().surface)
+          .borderRadius({ topLeft: 26, topRight: 26 })
+          .shadow({ radius: 30, color: lumenFloatShadow(this.isDark), offsetY: -6 })
+          .transition(lumenSheetEffect())
+          .position({ bottom: this.keyboardHeight > 0 ? this.keyboardHeight : -this._winGapVp })
+        }
+
+        if (this.menuShow) {
+          Column()
+            .width('100%').height('100%')
+            .backgroundColor(this.isDark ? 'rgba(0,0,0,0.52)' : 'rgba(7,12,18,0.36)')
+            .onClick(() => { this.menuShow = false; })
+          Column() {
+            this.postMenuRow('复制', (): void => { this.copyToClipboard(this.menuText); this.menuShow = false; })
+            Divider().height(0.5).color(this.col().line)
+            if (AccountManager.getInstance().getCurrentAccountSync()?.uid === this.menuPostAuthorId && this.menuPostAuthorId > 0) {
+              this.postMenuRow('删除', (): void => { void this.deletePost(this.menuPostId); this.menuShow = false; })
+              Divider().height(0.5).color(this.col().line)
+            }
+            this.postMenuRow('举报', (): void => { this.reportPost(this.menuPostId); this.menuShow = false; })
+            Divider().height(0.5).color(this.col().line)
+            this.postMenuRow('收藏到此楼', (): void => { void this.bookmarkPost(this.menuPostId); this.menuShow = false; })
+          }
+          .width(150)
+          .backgroundColor(this.col().surface)
+          .borderRadius(16)
+          .shadow({ radius: 24, color: lumenFloatShadow(this.isDark), offsetY: 10 })
           .position({ x: this.getMenuAdjustedX(), y: this.getMenuAdjustedY() })
         }
-        .width('100%').height('100%')
-        .position({ x: 0, y: 0 })
-        .alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
-        .backgroundColor('#33000000')
-        .onClick(() => { this.menuShow = false; })
+
+
       }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
+
     }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Start)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+    .titleBar({
+      content: { title: { mainTitle: '' } },
+      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      avoidLayoutSafeArea: true
+    })
+    .hideBackButton(true)
+    .bindToScrollable([this.scroller])
+  }
+
+  @Builder
+  private moreMenu() {
+    Column() {
+      this.menuAction('分享', (): void => { this.shareThread(); })
+      this.menuAction('举报', (): void => { this.reportThread(); })
+      if (this.isThreadOwner()) {
+        this.menuAction('删除', (): void => {
+          promptAction.showToast({ message: '正在删除...', duration: 1500 });
+          void this.deleteOwnThread();
+        })
+      }
+      Divider().height(0.5).color(this.col().line).margin({ left: 10, right: 10 })
+      this.menuAction(this.immersiveMode ? '退出沉浸' : '沉浸模式', (): void => {
+        this.immersiveMode = !this.immersiveMode;
+      })
     }
-    .width('100%').height('100%')
-    .backgroundColor(pageBg(this.isDark))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    
+    .width(180)
+    .padding(6)
+    .backgroundColor(this.col().surface)
+    .borderRadius(16)
+    .shadow({ radius: 24, color: lumenFloatShadow(this.isDark), offsetY: 10 })
+  }
+
+  @Builder
+  private menuAction(label: string, action: () => void) {
+    Row() {
+      Text(label)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+        .fontColor(this.col().ink)
+    }
+    .width('100%').height(44).padding({ left: 12, right: 12 })
+    .borderRadius(10)
+    .onClick(() => {
+      this.threadMenuShow = false;
+      action();
+    })
+  }
+
+  @Builder
+  private postMenuRow(label: string, action: () => void) {
+    Row() {
+      Text(label)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title)
+        .fontColor(this.col().ink)
+    }
+    .width('100%').height(46).padding({ left: 16, right: 16 })
+    .onClick(() => { action(); })
   }
 
   private countImagesInContent(content: Dict[]): number {
@@ -1748,6 +2099,8 @@ Text(this.uploadingImages ? '上传中...' : '发送')
   private resolvePostAuthorIp(post: Dict): string {
     const author = post.author as Dict;
     if (author?.ip_address) return String(author.ip_address);
+    const flat = String(post.ip_address || post.ipAddress || post.author_ip || post.ip || post.user_ip || '');
+    if (flat.length > 0) return flat;
     const authorId = Number(post.author_id || post.authorId || 0);
     if (authorId && this._userMap.has(authorId)) {
       const user = this._userMap.get(authorId) as Dict;
@@ -1764,21 +2117,16 @@ Text(this.uploadingImages ? '上传中...' : '发送')
 
 
   private getPostAgreed(post: Dict): boolean {
-    const agree = post.agree as Dict | undefined;
-    if (!agree) return false;
-    return Number(agree.hasAgree || agree.has_agree || 0) === 1;
+    return lumenReadAgree(post).agreed;
   }
 
   private getPostAgreeCount(post: Dict): number {
-    const agree = post.agree as Dict | undefined;
-    if (agree) return Number(agree.agreeNum || agree.agree_num || agree.count || agree.num || 0);
-    return Number(post.agreeNum || post.agree_num || post.likeNum || post.like_num || 0);
+    return lumenReadAgree(post).count;
   }
 
+  /** 点赞数：1~9999 显示具体数字（最多 4 位），≥10000 才缩写为「1.2w」，不做「99+」截断。 */
   private formatCount(n: number): string {
-    if (n <= 0) return '';
-    if (n >= 10000) return (n / 10000).toFixed(1) + 'w';
-    return String(n);
+    return formatLikeCount(n);
   }
 
   private formatUnixTime(ts: number): string {
@@ -1819,6 +2167,23 @@ Text(this.uploadingImages ? '上传中...' : '发送')
     }
     return '';
   }
+  /** 楼中楼里被回复人的昵称（内容以 @xx： 或 回复 xx： 开头时）。 */
+  private subReplyToName(sub: Dict): string {
+    const t = this.getSubContentText(sub.content ? sub.content as Dict[] : []);
+    const m1 = t.match(/^@([^:：\s]+)[:：]/);
+    if (m1 && m1.length > 1) return m1[1];
+    const m2 = t.match(/^回复\s*@?([^:：\s]+)[:：]/);
+    if (m2 && m2.length > 1) return m2[1];
+    return '';
+  }
+
+  /** 楼中楼正文：去掉开头的 @xx： / 回复 xx：，避免和前缀重复。 */
+  private subBodyText(sub: Dict): string {
+    let t = this.getSubContentText(sub.content ? sub.content as Dict[] : []);
+    t = t.replace(/^回复\s*@?([^:：\s]+)[:：]\s*/, '');
+    t = t.replace(/^@([^:：\s]+)[:：]\s*/, '');
+    return t;
+  }
 
   private resolveSubAuthorNameId(sub: Dict): string {
     const a = sub.author as Dict;
@@ -1854,12 +2219,85 @@ Text(this.uploadingImages ? '上传中...' : '发送')
 
 
   private getShownSubPosts(post: Dict): Dict[] {
+    return this.getVisibleSubPosts(post).slice(0, 4);
+  }
+
+  /** 过滤掉被屏蔽的楼中楼后剩下的全部回复 */
+  private getVisibleSubPosts(post: Dict): Dict[] {
     const blockRepo = BlockRepository.getInstance();
     return this.extractSubPostList(post).filter((sub: Dict) => {
       const authorId = Number(sub.author_id || (sub.author as Dict)?.id || 0);
       if (authorId > 0 && blockRepo.isUserBlocked(authorId)) return false;
       return !blockRepo.isContentBlocked('', this.getSubContentText(sub.content ? sub.content as Dict[] : []));
-    }).slice(0, 4);
+    });
+  }
+
+  /** 预览 4 条之外、可原位展开的楼中楼 */
+  private getRestSubPosts(post: Dict): Dict[] {
+    return this.getVisibleSubPosts(post).slice(4, 24);
+  }
+
+  private subPostPid(post: Dict): number {
+    return Number(post.id || post.pid || 0);
+  }
+
+  /** 楼中楼 → 楼中楼详情页 */
+  private openSubPosts(post: Dict): void {
+    NavigationHelper.navigate('pages/subposts/SubPostsPage', {
+      threadId: String(this.threadId), postId: String(post.id || post.pid),
+      forumId: String(this.forumId), forumName: this.forumName,
+      lzId: String(this.threadData?.authorId || 0)
+    });
+  }
+
+  /** 楼中楼内图片 → 大图浏览（只取真正的图片项，链接类内容不误判） */
+  private openSubImages(sub: Dict): void {
+    const urls: string[] = [];
+    const sc = sub.content as Dict[] | null;
+    if (sc) {
+      for (const it of sc) {
+        const t = Number(it.type);
+        const u = PbContentRender.resolveImageSrc(it);
+        if ((t === 1 || t === 3 || t === 20) && u.length > 0) urls.push(u);
+      }
+    }
+    if (urls.length > 0) {
+      NavigationHelper.navigate('pages/photoview/PhotoViewPage', { urls: urls, index: 0 });
+    }
+  }
+
+  private isSubExpanded(pid: number): boolean {
+    return this.expandedSubPids.indexOf(pid) >= 0;
+  }
+
+  /** 楼中楼原位展开 / 收起，高度与透明度交给 LumenCollapse 过渡 */
+  private toggleSubExpand(pid: number): void {
+    if (pid <= 0) return;
+    if (this.isSubExpanded(pid)) {
+      this.expandedSubPids = this.expandedSubPids.filter((v: number) => v !== pid);
+    } else {
+      this.expandedSubPids = this.expandedSubPids.concat([pid]);
+    }
+  }
+
+  /** 正文超过一屏半才需要「展开全文」 */
+  private shouldClampThreadBody(): boolean {
+    const content = this.threadData?.content as Dict[] | null;
+    if (!content) return false;
+    if (content.length > 14) return true;
+    return this.getPlainText(content).length > 260;
+  }
+
+  private toggleThreadBody(): void {
+    animateTo(lumenExpandParam(!this.expandThreadBody, LUMEN_DUR_SLOW), () => {
+      this.expandThreadBody = !this.expandThreadBody;
+    });
+  }
+
+  private toggleBlockedBody(): void {
+    animateTo(lumenExpandParam(!this.revealBlockedBody, LUMEN_DUR_BASE), () => {
+      this.revealBlockedBody = !this.revealBlockedBody;
+    });
   }
 
   private shouldShowMoreLink(post: Dict): boolean {
@@ -1956,274 +2394,278 @@ Text(this.uploadingImages ? '上传中...' : '发送')
   @Builder
   MetaDot() {
     Text('·')
-      .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textSecondary(this.isDark))
+      .fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor(textSecondary(this.isDark))
       .margin({ left: Math.round(3 * this.fontScale), right: Math.round(3 * this.fontScale) })
   }
 
   @Builder
-  private postItem(post: Dict) {
+  private threadBodyContent() {
     Column() {
-      Row() {
-        Avatar({ portrait: buildPortraitUrl(this.resolvePostAuthorPortrait(post)), avatarSize: 36, defaultName: this.resolvePostAuthorName(post) })
+      PbContentRender({ contents: this.threadData!.content as Dict[], allImageUrls: this.allThreadImageUrls, allImageStartIndex: 0, threadId: this.threadId, forumId: this.forumId, forumName: this.forumName })
+    }
+    .width('100%')
+    .gesture(
+      LongPressGesture({ repeat: false, duration: 500 })
+        .onAction((event: GestureEvent) => {
+          this.menuText = this.getPlainText(this.threadData!.content as Dict[]);
+          this.menuPostId = this._firstPostId;
+          this.menuPostAuthorId = Number(this.threadData?.authorId || 0);
+          this.menuX = event.fingerList[0].globalX;
+          this.menuY = event.fingerList[0].globalY;
+          this.menuShow = true;
+        })
+    )
+  }
+
+  /** 楼中楼预览：昵称 + 楼主层主/Lv/楼层/回复对象 + 正文同一行流式排版；有图时补「查看图片」。 */
+  @Builder
+  private subReplyBlock(post: Dict, sub: Dict, maxLines: number) {
+    Column() {
+      // 单个 Text 内用 Span 流式排版：昵称 Lv 楼主 3F 回复 @xx：正文…
+      // 昵称用青瓷色小字且保留点击进主页；正文用正文档字号，紧跟在昵称后面，不再另起一段
+      Text() {
+        Span(this.resolveSubAuthorName(sub))
+          .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+          .fontColor(this.col().accentInk)
           .onClick(() => {
-            if (Number(post.author_id || post.authorId || 0) > 0) {
-              NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(post.author_id || post.authorId) });
-            }
-          }, 12)
-        Column() {
-          Row() {
-            Text(this.resolvePostAuthorName(post))
-              .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(darkenColor(this.primaryColor, this.isDark ? 0.25 : 0.55)).fontWeight(FontWeight.Bold)
-              .onClick(() => {
-                if (Number(post.author_id || post.authorId || 0) > 0) {
-                  NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(post.author_id || post.authorId) });
-                }
-              }, 12)
-            if (Number(post.author_id || post.authorId || 0) > 0 && Number(post.author_id || post.authorId || 0) === Number(this.threadData?.authorId || 0)) {
-              Text('楼主').fontFamily(this.appFontFamily).fontSize(10).fontColor('#FF6B35').fontWeight(FontWeight.Bold)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .backgroundColor(blendWithBg('#FF6B35', 0.15, this.isDark))
-                .borderRadius(10)
-                .margin({ left: 6 })
-            }
-            if (this.getPostBawuRole(post) === 1) {
-              Text('吧主').fontFamily(this.appFontFamily).fontSize(10).fontColor('#FFB800').fontWeight(FontWeight.Bold)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .backgroundColor(blendWithBg('#FFB800', 0.15, this.isDark))
-                .borderRadius(10)
-                .margin({ left: 6 })
-            } else if (this.getPostBawuRole(post) === 2) {
-              Text('小吧主').fontFamily(this.appFontFamily).fontSize(10).fontColor('#4477E0').fontWeight(FontWeight.Bold)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .backgroundColor(blendWithBg('#4477E0', 0.15, this.isDark))
-                .borderRadius(10)
-                .margin({ left: 6 })
-            }
-            if (this.resolvePostAuthorLevel(post) > 0) {
-              Text('Lv.' + String(this.resolvePostAuthorLevel(post)))
-                .fontFamily(this.appFontFamily).fontSize(Math.round(11 * this.fontScale)).fontColor(this.getLevelColor(this.resolvePostAuthorLevel(post))).fontWeight(FontWeight.Bold)
-                .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-                .backgroundColor(blendWithBg(this.getLevelColor(this.resolvePostAuthorLevel(post)), 0.15, this.isDark))
-                .borderRadius(8).margin({ left: 6 })
-            }
-            if (this.resolvePostAuthorVipIcon(post)) {
-              Image(this.resolvePostAuthorVipIcon(post))
-                .width(Math.round(14 * this.fontScale)).height(Math.round(14 * this.fontScale))
-                .objectFit(ImageFit.Contain).margin({ left: 4 })
-            }
-          }
-          .width('100%')
-          Row() {
-            Text(this.formatPostTime(post))
-              .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textSecondary(this.isDark)).letterSpacing(1)
-            if (post.floor) {
-              this.MetaDot()
-              Text(String(post.floor) + '楼')
-                .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textSecondary(this.isDark)).letterSpacing(1)
-            }
-            if (this.resolvePostAuthorIp(post)) {
-              this.MetaDot()
-              Text(this.resolvePostAuthorIp(post))
-                .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textSecondary(this.isDark)).letterSpacing(1)
-            }
-          }
-          .width('100%')
-          .margin({ top: 4 })
-        }
-        .margin({ left: 10 })
-        .layoutWeight(1)
-        Row() {
-          if (this.getPostAgreeCount(post) > 0) {
-            Text(this.formatCount(this.getPostAgreeCount(post)))
-              .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(this.getPostAgreed(post) ? '#FF4444' : textTertiary(this.isDark))
-          }
-          Image($r('app.media.ic_favorite')).width(Math.round(20 * this.fontScale)).height(Math.round(20 * this.fontScale)).fillColor(this.getPostAgreed(post) ? '#FF4444' : textTertiary(this.isDark)).margin({ left: 4 })
-        }
-        .alignItems(VerticalAlign.Center)
-        .justifyContent(FlexAlign.Center)
-        .onClick(() => this.toggleLikePost(post), 12)
-        .padding({ right: 6 })
-      }
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: 12, right: 12, top: 6, bottom: 0 })
-      .width('100%')
-
-      if (post.content) {
-        Column() {
-          PbContentRender({ contents: post.content as Dict[], allImageUrls: this.allThreadImageUrls, allImageStartIndex: this.getImageStartForReplyPost(post), threadId: this.threadId, forumId: this.forumId, forumName: this.forumName })
-            .padding({ left: 58, right: 6, top: 6, bottom: 0 })
-            .onClick(() => {
-              const name = this.resolvePostAuthorName(post);
-              if (!AccountManager.getInstance().isLoggedIn()) { NavigationHelper.navigate('pages/login/LoginPage'); return; }
-              this.replyPostId = Number(post.id || post.pid || 0);
-              this.replyUserId = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
-              this.replyHint = name ? '回复 ' + name : '';
-              this.showReply = true;
-              this.openReply();
-              // 面板高度要等布局完成才准确，先用兜底值顶一次，随后在
-              // onAreaChange / 键盘事件里再次校正，避免被回复楼层被面板挡住。
-this._replyScrollAnimated = true;
-              this._replyKbPositioned = false;
-              this.scrollToReplyTarget();
-            }, 12)
-        }
-        .gesture(
-          LongPressGesture({ repeat: false, duration: 500 })
-            .onAction((event: GestureEvent) => {
-              this.menuText = this.getPlainText(post.content as Dict[]);
-              this.menuPostId = Number(post.id || post.pid || 0);
-              this.menuPostAuthorId = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
-              this.menuX = event.fingerList[0].globalX;
-              this.menuY = event.fingerList[0].globalY;
-              this.menuShow = true;
-            })
-        )
-      }
-
-      if (post.sub_post_list) {
-        Column() {
-          ForEach(this.getShownSubPosts(post), (sub: Dict, idx: number) => {
-            Column() {
-              Text() {
-              Span(this.resolveSubAuthorName(sub))
-                .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(darkenColor(this.primaryColor, this.isDark ? 0.25 : 0.55)).fontWeight(FontWeight.Bold)
-                .onClick(() => {
-                  const uid = String((sub.author as Dict)?.id || sub.author_id || 0);
-                  if (uid !== '0') {
-                    NavigationHelper.navigate('pages/user/UserProfilePage', { uid: uid });
-                  }
-                })
-              if (Number((sub.author as Dict)?.id || sub.author_id || 0) > 0 && Number((sub.author as Dict)?.id || sub.author_id || 0) === Number(this.threadData?.authorId || 0)) {
-                Span('楼主')
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor('#FF6B35').fontWeight(FontWeight.Bold)
-                  .baselineOffset(LengthMetrics.vp(1))
-              }
-              Span(': ')
-              if ((sub.content as Dict[]) && (sub.content as Dict[]).length > 0) {
-                ForEach(sub.content as Dict[], (item: Dict) => {
-                  if (Number(item.type) === 0 && String(item.text || '').length > 0) {
-                    // 贴吧会把表情塞在 type 0 的 text 里（整段就是表情，或与文字混排）。
-                    // 直接 Span(item.text) 会把 #2 原样打印出来，按段拆开渲染。
-                    ForEach(splitEmojiText(String(item.text)), (seg: EmojiSeg) => {
-                      if (seg.isEmoji) {
-                        ImageSpan(PbContentRender.resolveEmojiId(seg.text).replace('https://', 'http://'))
-                          .width(20).height(20).objectFit(ImageFit.Contain)
-                          .verticalAlign(ImageSpanAlignment.CENTER)
-                      } else {
-                        Span(seg.text)
-                          .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                      }
-                    }, (seg: EmojiSeg) => seg.text + (seg.isEmoji ? '#e' : '#t'))
-                  } else if ((Number(item.type) === 2 || Number(item.type) === 6 || Number(item.type) === 7 ||
-                              Number(item.type) === 9 || Number(item.type) === 10 || Number(item.type) === 11 ||
-                              Number(item.type) === 12 || Number(item.type) === 13)) {
-                    ImageSpan(PbContentRender.resolveEmojiId(String(item.id || item.text || item.c || '')).replace('https://', 'http://'))
-                      .width(20).height(20).objectFit(ImageFit.Contain)
-                      .verticalAlign(ImageSpanAlignment.CENTER)
-                  } else if (Number(item.type) === 1 || Number(item.type) === 3 || Number(item.type) === 20) {
-                    if (String(item.link || '') && !this.isImageUrl(String(item.link || ''))) {
-                      // 链接类内容：显示为可点击的链接，而不是「查看图片」
-                      Span(String(item.text || item.link || ''))
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor('#4477E0')
-                        .decoration({ type: TextDecorationType.Underline })
-                        .onClick(() => { this.openSubUrl(String(item.link || '')); })
-                    } else if (this.isImageUrl(this.resolveSubImageSrc(item))) {
-                      Span(' 查看图片 ')
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor('#4477E0')
-                        .decoration({ type: TextDecorationType.Underline })
-                        .onClick(() => {
-                          const urls: string[] = [];
-                          const sc = sub.content as Dict[] | null;
-                          if (sc) {
-                            for (const it of sc) {
-                              const t = Number(it.type);
-                              const u = this.resolveSubImageSrc(it);
-                              if ((t === 1 || t === 3 || t === 20) && u.length > 0) urls.push(u);
-                            }
-                          }
-                          if (urls.length > 0) {
-                            NavigationHelper.navigate('pages/photoview/PhotoViewPage', { urls: urls, index: 0 });
-                          }
-                        })
-                    } else if (String(item.text || '').length > 0) {
-                      Span(String(item.text))
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                    } else {
-                      Span('[图片]')
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                    }
-                  } else if (Number(item.type) === 3 || Number(item.type) === 5) {
-                    Span('[视频]')
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                  } else if (Number(item.type) === 4) {
-                    Span('[音频]')
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                  } else if (String(item.text || '').length > 0) {
-                    Span(String(item.text))
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-                  }
-                })
-              } else if (this.hasMediaContent(sub.content ? sub.content as Dict[] : [])) {
-                Span('[图片/视频]')
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textPrimary(this.isDark))
-              }
-            }
-            .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).lineHeight(Math.round(22 * this.fontScale)).letterSpacing(0.5).textAlign(TextAlign.Start)
-            .maxLines(8).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_WORD)
-            .width('100%').padding({ left: 12, right: 12, top: 0, bottom: 9 })
-            .onClick(() => {
-              NavigationHelper.navigate('pages/subposts/SubPostsPage', { threadId: String(this.threadId), postId: String(post.id || post.pid), forumId: String(this.forumId), forumName: this.forumName, lzId: String(this.threadData?.authorId || 0) });
-            }, 12)
-            if (this.hasSubPostImage(sub)) {
-              Row() {
-                Text('查看图片')
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor('#4477E0')
-                  .decoration({ type: TextDecorationType.Underline })
-              }
-              .hitTestBehavior(HitTestMode.Block)
-              .width('100%').padding({ left: 16, right: 12, top: 0, bottom: 8 })
-              .onClick(() => {
-                const urls: string[] = [];
-                const sc = sub.content as Dict[] | null;
-                if (sc) {
-                  for (const it of sc) {
-                    const t = Number(it.type);
-                    const u = PbContentRender.resolveImageSrc(it);
-                    if ((t === 1 || t === 3 || t === 20) && u.length > 0) urls.push(u);
-                  }
-                }
-                if (urls.length > 0) {
-                  NavigationHelper.navigate('pages/photoview/PhotoViewPage', { urls: urls, index: 0 });
-                }
-              }, 12)
-            }
+            const uid = String((sub.author as Dict)?.id || sub.author_id || 0);
+            if (uid !== '0') {
+              NavigationHelper.navigate('pages/user/UserProfilePage', { uid: uid });
             }
           })
-          if (this.shouldShowMoreLink(post)) {
-            Text('查看全部' + String(post.sub_post_number || post.subPostNumber || this.extractSubPostList(post).length) + '条回复')
-              .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontColor(textAccent(this.primaryColor, this.isDark)).fontWeight(FontWeight.Medium)
-              .width('100%').textAlign(TextAlign.Start)
-              .padding({ left: 12, top: 2, bottom: 8 })
-              .onClick(() => {
-                NavigationHelper.navigate('pages/subposts/SubPostsPage', { threadId: String(this.threadId), postId: String(post.id || post.pid), forumId: String(this.forumId), forumName: this.forumName, lzId: String(this.threadData?.authorId || 0) });
-              }, 12)
+        if (this.isSubFromThreadAuthor(sub)) {
+          Span(' 楼主')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+            .fontColor(this.col().coral)
+        } else if (this.isSubFromFloorAuthor(post, sub)) {
+          Span(' 层主')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+            .fontColor(this.col().accentInk)
+        }
+        if (this.resolveSubAuthorLevel(sub) > 0) {
+          Span(' Lv.' + String(this.resolveSubAuthorLevel(sub)))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+            .fontColor(lumenLevelFg(this.resolveSubAuthorLevel(sub), this.isDark))
+        }
+        if (this.subFloorNo(sub) > 0) {
+          Span(' ' + String(this.subFloorNo(sub)) + 'F')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+            .fontColor(this.col().accentInk)
+        }
+        if (this.subReplyToName(sub).length > 0) {
+          Span(' 回复 ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+            .fontColor(this.col().ink3)
+          Span('@' + this.subReplyToName(sub))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+            .fontColor(this.col().accentInk)
+        }
+        if (this.subBodyText(sub).length > 0) {
+          Span('：')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().small)
+            .fontColor(this.col().ink3)
+          Span(this.subBodyText(sub))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().body)
+            .fontColor(this.col().ink2)
+        }
+      }
+      .lineHeight(this.ty().lhBody)
+      // 昵称并进正文行后总行数多算一行，保证正文可见行数不变
+      .maxLines(maxLines + 1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .wordBreak(WordBreak.BREAK_WORD)
+      .width('100%')
+      .onClick(() => { this.openSubPosts(post); }, 12)
+
+      // 图片入口：只有带图时才补一行右侧小字，正文仍保持一行流式
+      if (this.hasSubPostImage(sub)) {
+        Row() {
+          Blank()
+          Text('查看图片')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+            .fontColor(this.col().accentInk)
+            .onClick(() => { this.openSubImages(sub); })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .margin({ top: 2 })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private postItem(post: Dict) {
+    Row() {
+      Avatar({ portrait: buildPortraitUrl(this.resolvePostAuthorPortrait(post)), avatarSize: 32, defaultName: this.resolvePostAuthorName(post) })
+        .margin({ top: 6 })
+        .onClick(() => {
+          if (Number(post.author_id || post.authorId || 0) > 0) {
+            NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(post.author_id || post.authorId) });
+          }
+        }, 12)
+
+      Column() {
+        Row() {
+          Text(this.resolvePostAuthorName(post))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
+            .fontColor(this.col().ink)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (post.floor) {
+            Text(String(post.floor) + 'F')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(this.col().accentInk)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor(this.col().accentWeak)
+              .borderRadius(5)
+              .margin({ left: 6 })
+          }
+          if (Number(post.author_id || post.authorId || 0) > 0 && Number(post.author_id || post.authorId || 0) === Number(this.threadData?.authorId || 0)) {
+            Text('楼主')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(this.col().coral)
+              .margin({ left: 6 })
+          } else if (this.getPostBawuRole(post) === 1) {
+            Text('吧主')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(this.col().warn)
+              .margin({ left: 6 })
+          } else if (this.getPostBawuRole(post) === 2) {
+            Text('小吧主')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(this.col().accentInk)
+              .margin({ left: 6 })
+          }
+          if (this.resolvePostAuthorLevel(post) > 0) {
+            Text('Lv.' + String(this.resolvePostAuthorLevel(post)))
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(lumenLevelFg(this.resolvePostAuthorLevel(post), this.isDark))
+              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .backgroundColor(lumenLevelBg(this.resolvePostAuthorLevel(post), this.isDark))
+              .borderRadius(4)
+              .margin({ left: 6 })
           }
         }
-        .backgroundColor(blendWithBg(this.primaryColor, 0.18, this.isDark, '#1E1E1E'))
-        .borderRadius(6)
-        .padding({ top: 8, bottom: 0 })
-        .margin({ left: 58, right: 6, top: 7, bottom: 0 })
-      }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
 
+        // 作者行第二行：时间 + IP（点赞/收藏不再放在作者行）
+        Row() {
+          Text(this.formatPostTime(post))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+            .fontColor(this.col().ink3)
+          if (this.resolvePostAuthorIp(post).length > 0) {
+            Text('· ' + this.resolvePostAuthorIp(post))
+              .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+              .fontColor(this.col().ink3)
+              .margin({ left: 6 })
+              .maxLines(1)
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .margin({ top: 2 })
+
+        if (post.content) {
+          Column() {
+            PbContentRender({ contents: post.content as Dict[], allImageUrls: this.allThreadImageUrls, allImageStartIndex: this.getImageStartForReplyPost(post), threadId: this.threadId, forumId: this.forumId, forumName: this.forumName })
+          }
+          .width('100%')
+          .margin({ top: 6 })
+          .onClick(() => {
+            const name = this.resolvePostAuthorName(post);
+            if (!AccountManager.getInstance().isLoggedIn()) { NavigationHelper.navigate('pages/login/LoginPage'); return; }
+            this.replyPostId = Number(post.id || post.pid || 0);
+            this.replyUserId = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
+            this.replyHint = name ? '回复 ' + name : '';
+            this.showReply = true;
+            this.openReply();
+            this._replyScrollAnimated = true;
+            this._replyKbPositioned = false;
+            this.scrollToReplyTarget();
+          }, 12)
+          .gesture(
+            LongPressGesture({ repeat: false, duration: 500 })
+              .onAction((event: GestureEvent) => {
+                this.menuText = this.getPlainText(post.content as Dict[]);
+                this.menuPostId = Number(post.id || post.pid || 0);
+                this.menuPostAuthorId = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
+                this.menuX = event.fingerList[0].globalX;
+                this.menuY = event.fingerList[0].globalY;
+                this.menuShow = true;
+              })
+          )
+        }
+
+        if (post.sub_post_list) {
+          Column() {
+            ForEach(this.getShownSubPosts(post), (sub: Dict) => {
+              Column() {
+                this.subReplyBlock(post, sub, 3)
+              }
+              .width('100%')
+              .margin({ bottom: 8 })
+            })
+
+            if (this.getRestSubPosts(post).length > 0) {
+              LumenCollapse({ expanded: this.isSubExpanded(this.subPostPid(post)), duration: LUMEN_DUR_BASE }) {
+                Column() {
+                  ForEach(this.getRestSubPosts(post), (sub: Dict) => {
+                    Column() {
+                      this.subReplyBlock(post, sub, 6)
+                    }
+                    .width('100%')
+                    .margin({ top: 6 })
+                  })
+                }
+                .width('100%')
+                .padding({ bottom: 4 })
+              }
+              Text(this.isSubExpanded(this.subPostPid(post))
+                ? '收起 ↑'
+                : ('展开其余 ' + String(this.getRestSubPosts(post).length) + ' 条 ↓'))
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.col().accentInk)
+                .width('100%')
+                .margin({ top: 2 })
+                .onClick(() => { this.toggleSubExpand(this.subPostPid(post)); }, 12)
+            }
+
+            if (this.getRestSubPosts(post).length === 0 && this.shouldShowMoreLink(post)) {
+              Text('查看全部 ' + String(post.sub_post_number || post.subPostNumber || this.extractSubPostList(post).length) + ' 条回复')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.col().accentInk)
+                .width('100%')
+                .onClick(() => { this.openSubPosts(post); }, 12)
+            }
+          }
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 8, bottom: 6 })
+          .backgroundColor(this.col().surface2)
+          .borderRadius(12)
+          .border({ width: { left: 2 }, color: this.col().accentWeak })
+          .margin({ top: 8 })
+        }
+
+      }
+      .layoutWeight(1)
+      .padding(12)
+      .backgroundColor(this.col().surface)
+      .borderRadius({ topLeft: 6, topRight: 16, bottomLeft: 16, bottomRight: 16 })
+      .margin({ left: 8 })
     }
-    .padding({ top: 0, bottom: 0 })
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ top: 5, bottom: 5 })
   }
+
 
   @Builder
   private MenuToggleBtn(label: string, checked: boolean, action: () => void) {
     Column() {
-      Text(label).fontFamily(this.appFontFamily).fontSize(14 * this.fontScale).fontColor(checked ? '#FFFFFF' : textPrimary(this.isDark))
-        .fontWeight(checked ? FontWeight.Bold : FontWeight.Regular)
+      Text(label).fontFamily(this.appFontFamily).fontSize(this.ty().title).fontColor(checked ? '#FFFFFF' : textPrimary(this.isDark))
+        .fontWeight(checked ? FontWeight.Bold : FontWeight.Normal)
         .width('100%').textAlign(TextAlign.Center)
     }
     .height(54)
@@ -2236,9 +2678,9 @@ this._replyScrollAnimated = true;
   @Builder
   private MenuListItem(label: string, action: () => void) {
     Row() {
-      Text(label).fontFamily(this.appFontFamily).fontSize(16 * this.fontScale).fontColor(textPrimary(this.isDark)).padding({ left: 8 })
+      Text(label).fontFamily(this.appFontFamily).fontSize(this.ty().title).fontColor(textPrimary(this.isDark)).padding({ left: 8 })
       Blank()
-      Image($r('app.media.ic_arrow_back')).width(16).height(16).fillColor('#CCCCCC').rotate({ angle: 180 })
+      Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor('#CCCCCC')
     }
     .width('100%').height(48)
     .onClick(() => { action(); })
@@ -2248,15 +2690,15 @@ this._replyScrollAnimated = true;
   private pollWidget(pollInfo: Dict) {
     Column() {
       Text(String(pollInfo.title || '投票'))
-        .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale)).fontWeight(FontWeight.Bold)
+        .fontFamily(this.appFontFamily).fontSize(this.ty().title).fontWeight(FontWeight.Bold)
       
       ForEach(Array.isArray(pollInfo.options) ? pollInfo.options as Dict[] : [], (opt: Dict, index: number) => {
         Row() {
           Text(String(opt.text || ''))
-            .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().body)
           Blank()
           Text(opt.num ? String(opt.num) + ' 票 ' : '')
-            .fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(textTertiary(this.isDark))
+            .fontFamily(this.appFontFamily).fontSize(this.ty().caption).fontColor(textTertiary(this.isDark))
         }
         .width('100%')
         .padding(12)
@@ -2541,6 +2983,38 @@ this._replyScrollAnimated = true;
     setTimeout(compensate, 70);
   }
 
+  /** 跳楼定位后的楼层高亮：背景 320ms 渐入，1.4s 后 480ms 渐隐 */
+  private highlightFloor(pid: number): void {
+    if (pid <= 0) return;
+    if (this._highlightTimer >= 0) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = -1;
+    }
+    if (this.reduceEffects || lumenReduceMotion()) {
+      this.highlightPid = pid;
+      this._highlightTimer = setTimeout(() => {
+        this._highlightTimer = -1;
+        this.highlightPid = 0;
+      }, 900);
+      return;
+    }
+    animateTo({ duration: 320, curve: Curve.FastOutSlowIn }, () => { this.highlightPid = pid; });
+    this._highlightTimer = setTimeout(() => {
+      this._highlightTimer = -1;
+      animateTo({ duration: LUMEN_DUR_HIGHLIGHT, curve: Curve.FastOutSlowIn }, () => { this.highlightPid = 0; });
+    }, 1400);
+  }
+
+  /** 目标楼层的滚动偏移：优先用实测位置，量不到再退回按屏高估算 */
+  private offsetForPost(idx: number, pid: number): number {
+    const info = pid > 0 ? this._postPosMap.get(pid) : undefined;
+    if (info && info.y > 0) {
+      return Math.max(0, info.y - 96);
+    }
+    const screenH = this.screenHeight > 0 ? this.screenHeight : 800;
+    return Math.max(0, idx * screenH * 0.28);
+  }
+
   private applyJumpInPage(): void {
     const floor = this._pendingJumpFloor;
     const pid = this._pendingJumpPid;
@@ -2562,9 +3036,13 @@ this._replyScrollAnimated = true;
         });
       }
       if (idx >= 0) {
-        const screenH = this.screenHeight > 0 ? this.screenHeight : 800;
-        const y = screenH * 0.28;
-        this.scroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, idx * y), animation: { duration: 300, curve: Curve.EaseInOut } });
+        const targetPid: number = Number(this.posts[idx].id || this.posts[idx].pid || 0);
+        this.scroller.scrollTo({
+          xOffset: 0,
+          yOffset: this.offsetForPost(idx, targetPid),
+          animation: { duration: lumenDur(LUMEN_DUR_SLOW), curve: Curve.FastOutSlowIn }
+        });
+        this.highlightFloor(targetPid);
         this._pendingJumpFloor = 0;
         return;
       }
@@ -2597,9 +3075,13 @@ this._replyScrollAnimated = true;
         });
       }
       if (idx >= 0) {
-        const screenH = this.screenHeight > 0 ? this.screenHeight : 800;
-        const y = screenH * 0.28;
-        this.scroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, idx * y), animation: { duration: 300, curve: Curve.EaseInOut } });
+        const pid: number = Number(this.posts[idx].id || this.posts[idx].pid || targetPid || 0);
+        this.scroller.scrollTo({
+          xOffset: 0,
+          yOffset: this.offsetForPost(idx, pid),
+          animation: { duration: lumenDur(LUMEN_DUR_SLOW), curve: Curve.FastOutSlowIn }
+        });
+        this.highlightFloor(pid);
         this._pendingJumpFloor = 0;
         return;
       }
@@ -2765,8 +3247,8 @@ this._replyScrollAnimated = true;
     }
       .scrollBar(BarState.Off)
     .height(220).width('100%')
-    .backgroundColor(blendWithBg(this.primaryColor, 0.20, this.isDark, '#1E1E1E'))
-    .borderRadius(12)
+    .backgroundColor(this.col().surface2)
+    .borderRadius(14)
     .edgeEffect(EdgeEffect.Spring)
   }
 
@@ -2778,7 +3260,8 @@ this._replyScrollAnimated = true;
       else if (liked === '0') this.liked = false;
       const countStr = await prefs.getString('liked_count_tid_' + this.threadId, '');
       const c = Number(countStr);
-      if (countStr !== '' && !isNaN(c) && c >= 0) this.likeCount = c;
+      // 只在服务端没给数量时兜底，避免把上一轮的乐观值带回来叠成 +2
+      if (!this._likeCountFromServer && countStr !== '' && !isNaN(c) && c >= 0) this.likeCount = c;
       const collected = await prefs.getString('collected_tid_' + this.threadId, '');
       if (collected === '1') this.isCollected = true;
       else if (collected === '0') this.isCollected = false;
@@ -2805,22 +3288,33 @@ this._replyScrollAnimated = true;
 
   private async toggleLike(): Promise<void> {
     if (!AccountManager.getInstance().isLoggedIn()) return;
+    const gate: LumenLikeGate = this.likeGate(0);
+    if (!gate.begin()) return;
+    const next: boolean = !this.liked;
+    const prevCount: number = this.likeCount;
+    // 本地先翻转一次（只此一次），接口成功后再用回包数字覆盖
+    this.liked = next;
+    this.likeCount = Math.max(0, prevCount + (next ? 1 : -1));
     try {
-      if (this.liked) {
-        await this.repo.dislikePost(this.threadId, 0);
-        this.liked = false;
-        this.likeCount = Math.max(0, this.likeCount - 1);
+      let res: Dict = {} as Dict;
+      if (next) {
+        res = await this.repo.likePost(this.threadId, 0);
       } else {
-        await this.repo.likePost(this.threadId, 0);
-        this.liked = true;
-        this.likeCount++;
+        res = await this.repo.dislikePost(this.threadId, 0);
       }
+      const serverCount: number = lumenAgreeCountFromResponse(res);
+      if (serverCount >= 0) this.likeCount = serverCount;
+      if (this.threadData) lumenWriteAgree(this.threadData, next, this.likeCount);
       this.persistLikeState();
       this.persistLikeCount();
       this.bumpLikeVersion();
       this.repo.clearThreadCache();
     } catch (e) {
+      this.liked = !next;
+      this.likeCount = prevCount;
       promptAction.showToast({ message: '操作失败，请重试', duration: 1500 });
+    } finally {
+      gate.end();
     }
   }
 
@@ -2828,28 +3322,30 @@ this._replyScrollAnimated = true;
     if (!AccountManager.getInstance().isLoggedIn()) return;
     const postId = Number(post.id || post.pid || 0);
     if (!postId) return;
+    const gate: LumenLikeGate = this.likeGate(postId);
+    if (!gate.begin()) return;
+    const snap = lumenReadAgree(post);
+    const next: boolean = !snap.agreed;
+    const prevCount: number = snap.count;
+    const optimistic: number = Math.max(0, prevCount + (next ? 1 : -1));
+    // 本地只改一次；agree 子对象和顶层字段同时写，读的人拿到同一个数字
+    lumenWriteAgree(post, next, optimistic);
+    this.posts = [...this.posts];
     try {
-      const agree = post.agree as Dict | undefined;
-      const hasAgreed = agree ? Number((agree as Dict).hasAgree || (agree as Dict).has_agree || 0) === 1 : false;
-      if (hasAgreed) {
-        await this.repo.dislikePost(this.threadId, postId);
-        if (agree) {
-          (agree as Dict).hasAgree = 0;
-          const n = Number(agree.agreeNum || agree.agree_num || 0);
-          if (n > 0) { agree.agreeNum = n - 1; agree.agree_num = n - 1; }
-        }
+      let res: Dict = {} as Dict;
+      if (next) {
+        res = await this.repo.likePost(this.threadId, postId);
       } else {
-        await this.repo.likePost(this.threadId, postId);
-        if (agree) {
-          (agree as Dict).hasAgree = 1;
-          const n = Number(agree.agreeNum || agree.agree_num || 0);
-          agree.agreeNum = n + 1;
-          agree.agree_num = n + 1;
-        }
+        res = await this.repo.dislikePost(this.threadId, postId);
       }
-      this.posts = [...this.posts];
+      const serverCount: number = lumenAgreeCountFromResponse(res);
+      lumenWriteAgree(post, next, serverCount >= 0 ? serverCount : optimistic);
     } catch (e) {
+      lumenWriteAgree(post, snap.agreed, prevCount);
       promptAction.showToast({ message: '操作失败，请重试', duration: 1500 });
+    } finally {
+      gate.end();
+      this.posts = [...this.posts];
     }
   }
 
@@ -2877,11 +3373,6 @@ this._replyScrollAnimated = true;
     }
   }
 
-  private copyLink(): void {
-    const link = 'https://tieba.baidu.com/p/' + this.threadId;
-    this.copyToClipboard(link);
-  }
-
   private reportThread(): void {
     promptAction.showToast({ message: '即将推出', duration: 1500 });
   }
@@ -2899,7 +3390,8 @@ this._replyScrollAnimated = true;
     try {
       await this.repo.deleteThread(this.forumId, this.forumName, this.threadId);
       promptAction.showToast({ message: '删除成功', duration: 1500 });
-      router.back();
+      NavigationHelper.markBack();
+      NavigationHelper.back();
     } catch (e) {
       console.error('TiebaLite: deleteOwnThread error=' + String(e));
       promptAction.showToast({ message: '删除失败', duration: 2000 });
@@ -3036,7 +3528,9 @@ this._replyScrollAnimated = true;
     const firstPostData = posts.length > 0 ? posts[0] as Dict : null;
     if (firstPostData) {
       const agree = firstPostData.agree as Dict || {};
-      this.likeCount = Number(agree.agreeNum || agree.agree_num || agree.count || agree.num || firstPostData.agreeNum || firstPostData.agree_num || 0);
+      const serverLike = lumenReadAgree(firstPostData);
+      this.likeCount = serverLike.count;
+      this._likeCountFromServer = serverLike.hasCount;
       this.collectCount = Number(firstPostData.favoNum || firstPostData.favo_num || firstPostData.collectNum || 0);
       this.liked = Number(agree.hasAgree || agree.has_agree || 0) === 1;
       const threadData2 = (data.data as Dict) || data;
@@ -3083,6 +3577,7 @@ this._replyScrollAnimated = true;
     const threadAgree = thread.agree as Dict || {};
     if (threadAgree.agreeNum || threadAgree.agree_num || threadAgree.count) {
       this.likeCount = Number(threadAgree.agreeNum || threadAgree.agree_num || threadAgree.count || 0);
+      this._likeCountFromServer = true;
     }
     return info;
   }
@@ -3221,34 +3716,38 @@ this._replyScrollAnimated = true;
 
   @Builder
   actionBarRow(fixed: boolean) {
-    Row() {
-      Text('回复 ' + String(this.threadData?.replyNum || this.posts.length))
-        .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(this.seeLz ? textTertiary(this.isDark) : textPrimary(this.isDark))
-        .fontWeight(this.seeLz ? FontWeight.Regular : FontWeight.Bold).margin({ right: 6 })
-        .onClick(() => { if (this.seeLz) { this.seeLz = false; void this.reloadReplies(); } })
-      Text('|')
-        .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).margin({ right: 6 })
-      Text('只看楼主')
-        .fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale)).fontColor(this.seeLz ? textAccent(this.primaryColor, this.isDark) : textTertiary(this.isDark))
-        .fontWeight(this.seeLz ? FontWeight.Bold : FontWeight.Normal)
-        .onClick(() => { if (!this.seeLz) { this.seeLz = true; void this.reloadReplies(); } })
-      Blank()
-      Text('正序').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale))
-        .fontColor(this.sortType === 0 ? textAccent(this.primaryColor, this.isDark) : textTertiary(this.isDark))
-        .fontWeight(this.sortType === 0 ? FontWeight.Bold : FontWeight.Normal)
-        .padding({ right: 6 })
-        .onClick(() => { this.sortType = 0; void this.reloadReplies(); })
-      Text('|')
-        .fontFamily(this.appFontFamily).fontSize(Math.round(14 * this.fontScale)).fontColor(textTertiary(this.isDark)).padding({ right: 6 })
-      Text('倒序').fontFamily(this.appFontFamily).fontSize(Math.round(13 * this.fontScale))
-        .fontColor(this.sortType === 1 ? textAccent(this.primaryColor, this.isDark) : textTertiary(this.isDark))
-        .fontWeight(this.sortType === 1 ? FontWeight.Bold : FontWeight.Normal)
-        .onClick(() => { this.sortType = 1; void this.reloadReplies(); })
-    }
-    .padding({ left: 16, right: 16 })
-    .height(44)
-    .width('100%')
-    .border({ width: { bottom: fixed ? 1 : 0 }, color: blendWithBg(this.primaryColor, 0.15, this.isDark, '#1E1E1E') })
+      Row() {
+        // 左：当前状态胶囊——看全部回复时显示「全部回复 N」，只看楼主时显示「只看楼主」，点击取反并重载
+        Text(this.seeLz ? '只看楼主'
+          : ('全部回复 ' + String(Number(this.threadData?.replyNum || this.posts.length))))
+          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+          .fontColor(this.seeLz ? this.col().accentInk : this.col().ink2)
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.seeLz ? this.col().accentWeak : this.col().surface)
+          .border({ width: 0.5, color: this.seeLz ? withAlpha(this.col().accent, 0.32) : withAlpha(this.col().line, 0.9) })
+          .borderRadius(999)
+          .onClick(() => {
+            this.seeLz = !this.seeLz;
+            void this.reloadReplies();
+          })
+        Blank()
+        // 右：正序 / 倒序（同一颗胶囊切换）
+        Text(this.sortType === 1 ? '倒序' : '正序')
+          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+          .fontColor(this.sortType === 1 ? this.col().accentInk : this.col().ink3)
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.sortType === 1 ? this.col().accentWeak : this.col().surface)
+          .border({ width: 0.5, color: this.sortType === 1 ? withAlpha(this.col().accent, 0.32) : withAlpha(this.col().line, 0.9) })
+          .borderRadius(999)
+          .onClick(() => {
+            this.sortType = this.sortType === 1 ? 0 : 1;
+            void this.reloadReplies();
+          })
+      }
+      .height(40)
+      .width('100%')
+      .padding({ left: 8, right: 8 })
+      .alignItems(VerticalAlign.Center)
   }
 
   /** 记录当前滚动位置首个可见楼层的 pid，退出时用于判断是否偏离了收藏楼层 */
@@ -3330,6 +3829,14 @@ this._replyScrollAnimated = true;
   }
 
   onBackPress(): boolean {
+    if (this.threadMenuShow) {
+      this.threadMenuShow = false;
+      return true;
+    }
+    if (this.showJump) {
+      this.showJump = false;
+      return true;
+    }
     if (this.showReply) {
       this.showReply = false;
       this.showEmojiPanel = false;

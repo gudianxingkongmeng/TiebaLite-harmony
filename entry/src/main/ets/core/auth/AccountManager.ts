@@ -3,6 +3,7 @@ import DatabaseManager, { AccountEntity } from '../storage/DatabaseManager';
 import PreferencesManager from '../storage/PreferencesManager';
 import { TiebaApi } from '../api/TiebaApi';
 import { ApiCallback } from '../api/ITiebaApi';
+import webview from '@ohos.web.webview';
 
 export class Account {
   uid: number;
@@ -52,6 +53,11 @@ export default class AccountManager {
     const db = DatabaseManager.getInstance();
     const entities = await db.queryAccounts();
     this.accounts = entities.map(e => new Account(e));
+    // 老版本只保存过一份 cookie（DB account.cookie 可能为空或只有 BDUSS），
+    // 这里按 uid 补齐，保证每个账号都有自己独立的 cookie 记录。
+    for (const account of this.accounts) {
+      this.normalizeCookie(account);
+    }
     console.info('TiebaLite: [LOGIN] loaded ' + this.accounts.length + ' accounts');
 
     const prefs = PreferencesManager.getInstance();
@@ -66,8 +72,12 @@ export default class AccountManager {
 
     if (!this.currentAccount && this.accounts.length > 0) {
       this.currentAccount = this.accounts[0];
+      // 兼容老安装：只有单账号、没有 account_uid 时补写一次当前账号
+      await prefs.putInt('account_uid', this.currentAccount.uid);
       console.info('TiebaLite: [LOGIN] using first account');
     }
+
+    await this.applyCookieToWebView(this.currentAccount);
   }
 
   getCurrentAccountSync(): Account | null {
@@ -79,18 +89,29 @@ export default class AccountManager {
   }
 
   getAllAccounts(): Account[] {
-    return this.accounts;
+    // 返回副本：页面用 @State 保存列表，直接返回内部数组引用时赋值不会触发重渲染
+    return this.accounts.slice();
   }
 
+  /** 切换账号：只切换"当前使用哪个账号"，不会删除其它账号，也不会清空它们保存的 cookie */
   async setCurrentAccount(account: Account): Promise<void> {
     this.currentAccount = account;
     const prefs = PreferencesManager.getInstance();
     await prefs.putInt('account_uid', account.uid);
+    this.normalizeCookie(account);
+    // 载入该账号自己的 cookie（WebView 网页登录态跟着切换，避免用上一个账号的 BDUSS）
+    await this.applyCookieToWebView(account);
     this.notifyObservers();
     console.info('TiebaLite: [LOGIN] switched to account uid=' + account.uid);
   }
 
-  async addAccount(bduss: string, sToken: string): Promise<Account | null> {
+  /**
+   * 新增（或刷新）一个账号。
+   * - 新 uid：append 到账号列表，不清理任何已有账号；
+   * - 已存在的 uid：只刷新 token/cookie（同一账号重新登录）。
+   * fullCookie 是网页登录时抓到的完整 cookie（BDUSS/STOKEN/PTOKEN...），按 uid 各存一份。
+   */
+  async addAccount(bduss: string, sToken: string, fullCookie?: string): Promise<Account | null> {
     console.info('TiebaLite: [LOGIN] addAccount bduss=' + bduss.substring(0, 10) + '...');
     try {
       const userInfo = await this.fetchUserInfo(bduss, sToken);
@@ -116,7 +137,12 @@ export default class AccountManager {
       entity.sToken = sToken;
       entity.tbs = tbs;
       entity.portrait = portrait;
-      entity.cookie = `BDUSS=${bduss}; STOKEN=${sToken}`;
+      // 每个 uid 一行 cookie：网页登录抓到完整 cookie 就整份存，否则用 BDUSS/STOKEN 拼一份
+      let cookieStr: string = 'BDUSS=' + bduss + (sToken.length > 0 ? '; STOKEN=' + sToken : '');
+      if (fullCookie && fullCookie.indexOf('BDUSS=') >= 0) {
+        cookieStr = fullCookie;
+      }
+      entity.cookie = cookieStr;
       entity.sex = sex;
       entity.lastUpdate = Date.now();
 
@@ -127,8 +153,10 @@ export default class AccountManager {
       const existingIdx = this.accounts.findIndex(a => a.uid === account.uid);
       if (existingIdx >= 0) {
         this.accounts[existingIdx] = account;
+        console.info('TiebaLite: [LOGIN] existing account refreshed uid=' + uid);
       } else {
         this.accounts.push(account);
+        console.info('TiebaLite: [LOGIN] account appended uid=' + uid + ' total=' + this.accounts.length);
       }
 
       await this.setCurrentAccount(account);
@@ -149,6 +177,7 @@ export default class AccountManager {
         await this.setCurrentAccount(this.accounts[0]);
       } else {
         this.currentAccount = null;
+        await this.applyCookieToWebView(null);
         this.notifyObservers();
       }
     }
@@ -158,6 +187,7 @@ export default class AccountManager {
     this.currentAccount = null;
     const prefs = PreferencesManager.getInstance();
     await prefs.remove('account_uid');
+    await this.applyCookieToWebView(null);
     this.notifyObservers();
   }
 
@@ -172,6 +202,37 @@ export default class AccountManager {
   private notifyObservers(): void {
     for (const obs of this.observers) {
       obs(this.currentAccount);
+    }
+  }
+
+  /** 把当前账号的 cookie 重新写回 WebView（放弃新增账号 / 登录失败回退时使用） */
+  async restoreWebCookie(): Promise<void> {
+    await this.applyCookieToWebView(this.currentAccount);
+  }
+
+  /** 老数据里 cookie 可能为空或只有 BDUSS，按 uid 补齐成可用的 cookie 串 */
+  private normalizeCookie(account: Account): void {
+    if (!account.cookie || account.cookie.indexOf('BDUSS=') < 0) {
+      account.cookie = 'BDUSS=' + account.bduss + (account.sToken.length > 0 ? '; STOKEN=' + account.sToken : '');
+    }
+  }
+
+  /**
+   * 把当前账号自己的 cookie 载入 WebView 的 cookie jar。
+   * WebView 全应用只有一个 jar，切换账号时必须重写，否则网页/混合接口会继续用上一个账号的 BDUSS。
+   */
+  private async applyCookieToWebView(account: Account | null): Promise<void> {
+    try {
+      if (!account || !account.bduss) {
+        await webview.WebCookieManager.clearAllCookies();
+        return;
+      }
+      const value: string = 'BDUSS=' + account.bduss + (account.sToken.length > 0 ? '; STOKEN=' + account.sToken : '');
+      webview.WebCookieManager.configCookieSync('https://tieba.baidu.com', value);
+      webview.WebCookieManager.configCookieSync('https://tiebac.baidu.com', value);
+      webview.WebCookieManager.configCookieSync('https://passport.baidu.com', value);
+    } catch (e) {
+      console.warn('TiebaLite: [LOGIN] sync webview cookie failed: ' + String(e));
     }
   }
 

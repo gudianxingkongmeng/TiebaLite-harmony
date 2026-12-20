@@ -316,38 +316,13 @@ export default class DatabaseManager {
     try {
       const changed = await this.rdbStore!.update(row, predicates);
       if (changed === 0) {
-        await this.rdbStore!.insert('account', row);
+        await this.rdbStore!.insert('account', row, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
       }
-    } catch (_e) {
-      await this.rdbStore!.executeSql('DROP TABLE IF EXISTS account');
-      await this.rdbStore!.executeSql(
-        `CREATE TABLE IF NOT EXISTS account (
-          uid INTEGER PRIMARY KEY,
-          name TEXT NOT NULL DEFAULT '',
-          nickname TEXT DEFAULT '',
-          bduss TEXT NOT NULL DEFAULT '',
-          tbs TEXT DEFAULT '',
-          portrait TEXT DEFAULT '',
-          sToken TEXT DEFAULT '',
-          cookie TEXT DEFAULT '',
-          intro TEXT DEFAULT '',
-          sex INTEGER DEFAULT 0,
-          fans TEXT DEFAULT '',
-          posts TEXT DEFAULT '',
-          threads TEXT DEFAULT '',
-          concerned TEXT DEFAULT '',
-          tbAge REAL DEFAULT 0,
-          age INTEGER DEFAULT 0,
-          birthdayShow INTEGER DEFAULT 0,
-          birthdayTime INTEGER DEFAULT 0,
-          constellation TEXT DEFAULT '',
-          tiebaUid TEXT DEFAULT '',
-          zid TEXT DEFAULT '',
-          lastUpdate INTEGER DEFAULT 0,
-          blockDays INTEGER DEFAULT 0
-        )`
-      );
-      await this.rdbStore!.insert('account', row);
+    } catch (e) {
+      // 旧实现失败时会 DROP TABLE，多账号场景下会一次性清空所有账号。
+      // 这里改成按主键冲突替换，最坏情况只影响当前这一行。
+      console.error('TiebaLite: [DB] upsertAccount update failed, fallback to replace: ' + String(e));
+      await this.rdbStore!.insert('account', row, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
     }
   }
 

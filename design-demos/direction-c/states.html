@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>朱墨帖 · 状态语言</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F4EFE4;color:#1A1713;font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:56px 60px 80px;
+  background-image:radial-gradient(50% 30% at 20% 0%,rgba(255,252,243,.9),transparent 70%),radial-gradient(40% 24% at 90% 0%,rgba(222,205,178,.4),transparent 70%)}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:3px double #C9BCA6;padding-bottom:22px;margin-bottom:30px}
+.kicker{font-size:11px;letter-spacing:.18em;color:#7E7465;margin-bottom:10px}
+h1{font-family:"Noto Serif SC","SimSun",serif;font-size:38px;line-height:1.1;margin:0;font-weight:700;letter-spacing:.04em}
+h1 em{font-style:normal;color:#A8342A}
+.desc{font-size:12.5px;color:#5E564A;line-height:1.8;max-width:400px;text-align:right;font-family:"Noto Serif SC",serif}
+.grid{display:grid;grid-template-columns:repeat(4,300px);gap:24px}
+.lab{display:flex;justify-content:space-between;font-size:11px;color:#7E7465;margin-bottom:8px}
+.lab b{color:#1A1713;font-size:12.5px;font-weight:600;font-family:"Noto Serif SC",serif}
+.frame{width:300px;height:667px;border-radius:6px;overflow:hidden;background:#FBF7EE;box-shadow:0 12px 30px rgba(70,50,30,.14);border:1px solid #C9BCA6}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.note{margin-top:34px;font-size:11px;color:#5E564A;line-height:1.9;border-left:3px solid #A8342A;padding-left:12px;font-family:"Noto Serif SC",serif}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><div class="kicker">C / VERMILION LEAF · STATES</div><h1>朱墨帖 · <em>状态语言</em></h1></div>
+  <div class="desc">空、错、未登录也都是一页纸：一方朱印、一句宋体主文案、一行说明、一个朱色动作。加载用纸色块，不用灰蓝骨架。</div>
+</div>
+<div class="grid">
+  <div><div class="lab"><b>加载中</b><span>feed · skeleton</span></div><div class="frame"><iframe src="screen.html?s=state-loading&t=light"></iframe></div></div>
+  <div><div class="lab"><b>空态</b><span>收藏 · empty</span></div><div class="frame"><iframe src="screen.html?s=state-empty&t=light"></iframe></div></div>
+  <div><div class="lab"><b>错误态</b><span>首页 · error</span></div><div class="frame"><iframe src="screen.html?s=state-error&t=light"></iframe></div></div>
+  <div><div class="lab"><b>未登录</b><span>通知 · logged out</span></div><div class="frame"><iframe src="screen.html?s=state-logout&t=light"></iframe></div></div>
+</div>
+<div class="note">状态页沿用帖页的版心与朱印：不画插画，不换字体；错误文案写成「帖页未至」，但错误码和时间照常保留给反馈。</div>
+</body>
+</html>

@@ -2,24 +2,31 @@ import { TopInsetHelper } from '../../core/utils/TopInsetHelper';
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
-import { textAccent, pageBg, cardBg, cardRadius, textPrimary, textTertiary, dividerColor, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
 import PreferencesManager from '../../core/storage/PreferencesManager';
-import NetworkUtil from '../../core/utils/NetworkUtil';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenSelectRow,
+  LumenToggleRow,
+  LumenNote,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 @Entry
 @Component
 struct HabitsSettingsPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
+  private scroller: Scroller = new Scroller();
   @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @State defaultTab: number = 0;
-  @State forumSort: number = 0;
-  @State imageLoadMode: number = 0;
   @State videoAutoplay: number = 0;
-  @State videoDefaultMute: boolean = true;
   @State videoPreviewMute: boolean = true;
   @State videoListPip: boolean = false;
   @State pipEnabled: boolean = true;
@@ -28,19 +35,20 @@ struct HabitsSettingsPage {
 
   private prefs: PreferencesManager = PreferencesManager.getInstance();
   private tabs: string[] = ['首页', '发现', '通知', '我的'];
-  private sortOrders: string[] = ['按活动', '按名称'];
-  private loadModes: string[] = ['自动', '仅WiFi', '手动'];
   private autoplayModes: string[] = ['自动', '仅WiFi', '手动'];
 
   async aboutToAppear(): Promise<void> {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
     this.defaultTab = await this.prefs.getInt('default_tab', 0);
-    this.forumSort = await this.prefs.getInt('forum_sort', 0);
-    this.imageLoadMode = await this.prefs.getInt('image_load_mode', 0);
     this.videoAutoplay = await this.prefs.getInt('video_autoplay', 0);
-    this.videoDefaultMute = await this.prefs.getBoolean('video_default_mute', true);
-    AppStorage.SetOrCreate<boolean>('videoDefaultMute', this.videoDefaultMute);
     this.videoPreviewMute = await this.prefs.getBoolean('video_preview_mute', true);
     AppStorage.SetOrCreate<boolean>('videoPreviewMute', this.videoPreviewMute);
     this.videoListPip = await this.prefs.getBoolean('video_list_pip', false);
@@ -48,224 +56,191 @@ struct HabitsSettingsPage {
     this.pipEnabled = await this.prefs.getBoolean('pip_enabled', true);
     AppStorage.SetOrCreate<boolean>('pipEnabled', this.pipEnabled);
     this.openLinksInApp = await this.prefs.getBoolean('open_links_in_app', true);
+    AppStorage.SetOrCreate<boolean>('openLinksInApp', this.openLinksInApp);
     const gripEnabled = await this.prefs.getBoolean('grip_enabled', true);
     AppStorage.SetOrCreate<boolean>('gripEnabled', gripEnabled);
     const fabRadius = await this.prefs.getInt('fab_radius', 60);
     AppStorage.SetOrCreate<number>('fabRadius', fabRadius);
   }
+
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark))
-          Text('偏好设置').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
-        }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .backgroundColor(glassTopBarSurface(pageBg(this.isDark), this.isDark, this.headerAlpha))
-      .backdropBlur(glassBackdropBlur(this.headerAlpha, 14))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-.position({ x: 0, y: 0 })
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
 
-.zIndex(2)
-
-      Scroll() {
-        Column() {
-
-        Blank().height(46 + this.topInset)
-          Text('标签页').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('默认标签页').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Select(this.tabs.map((t: string): SelectOption => ({ value: t })))
-                .selected(this.defaultTab)
-                .value(this.tabs[this.defaultTab])
-                .fontColor(textAccent(this.primaryColor, this.isDark))
-                .onSelect(async (idx: number) => {
-                  this.defaultTab = idx;
-                  await this.prefs.putInt('default_tab', idx);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Column() {
-            Row() {
-              Text('贴吧排序').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Select(this.sortOrders.map((s: string): SelectOption => ({ value: s })))
-                .selected(this.forumSort)
-                .value(this.sortOrders[this.forumSort])
-                .fontColor(textAccent(this.primaryColor, this.isDark))
-                .onSelect(async (idx: number) => {
-                  this.forumSort = idx;
-                  await this.prefs.putInt('forum_sort', idx);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('媒体').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('图片加载模式').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Select(this.loadModes.map((m: string): SelectOption => ({ value: m })))
-                .selected(this.imageLoadMode)
-                .value(this.loadModes[this.imageLoadMode])
-                .fontColor(textAccent(this.primaryColor, this.isDark))
-                .onSelect(async (idx: number) => {
-                  this.imageLoadMode = idx;
-                  AppStorage.SetOrCreate<number>('imageLoadMode', idx);
-                  await this.prefs.putInt('image_load_mode', idx);
-                  void NetworkUtil.publishWifiState();
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('视频自动播放').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Select(this.autoplayModes.map((m: string): SelectOption => ({ value: m })))
-                .selected(this.videoAutoplay)
-                .value(this.autoplayModes[this.videoAutoplay])
-                .fontColor(textAccent(this.primaryColor, this.isDark))
-                .onSelect(async (idx: number) => {
-                  this.videoAutoplay = idx;
-                  await this.prefs.putInt('video_autoplay', idx);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('视频播放静音').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.videoDefaultMute })
-                .onChange(async (v) => {
-                  this.videoDefaultMute = v;
-                  AppStorage.SetOrCreate<boolean>('videoDefaultMute', v);
-                  await this.prefs.putBoolean('video_default_mute', v);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('视频预览静音').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.videoPreviewMute })
-                .onChange(async (v) => {
-                  this.videoPreviewMute = v;
-                  AppStorage.SetOrCreate<boolean>('videoPreviewMute', v);
-                  await this.prefs.putBoolean('video_preview_mute', v);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('主贴画中画').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Text('后台小窗继续播放').fontFamily(this.appFontFamily).fontSize(12).fontColor(textTertiary(this.isDark)).margin({ left: 8 })
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.pipEnabled })
-                .onChange(async (v) => {
-                  this.pipEnabled = v;
-                  AppStorage.SetOrCreate<boolean>('pipEnabled', v);
-                  await this.prefs.putBoolean('pip_enabled', v);
-                })
-            }
-            .width('100%').height(56).padding({ left: 16, right: 16 })
-
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 16 })
-
-            Row() {
-              Text('列表画中画').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Text('列表预览滑出屏幕自动小窗').fontFamily(this.appFontFamily).fontSize(12).fontColor(textTertiary(this.isDark)).margin({ left: 8 })
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.videoListPip })
-                .onChange(async (v) => {
-                  this.videoListPip = v;
-                  AppStorage.SetOrCreate<boolean>('videoListPip', v);
-                  await this.prefs.putBoolean('video_list_pip', v);
-                })
-            }
-            .width('100%').height(56).padding({ left: 16, right: 16 })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('链接').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('应用内打开链接').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.openLinksInApp })
-                .onChange(async (v) => {
-                  this.openLinksInApp = v;
-                  await this.prefs.putBoolean('open_links_in_app', v);
-                })
-            }
-            .width('100%').height(48).padding({ left: 16, right: 16 })
-          }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
-
-          Text('操作体验').fontFamily(this.appFontFamily).fontSize(14).fontColor(textTertiary(this.isDark)).width('100%').padding(16)
-
-          Column() {
-            Row() {
-              Text('智感握姿').fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark))
-              Text('根据握持侧自动切换按钮位置').fontFamily(this.appFontFamily).fontSize(12).fontColor(textTertiary(this.isDark)).margin({ left: 8 })
-              Blank()
-              Toggle({ type: ToggleType.Switch, isOn: this.gripEnabled })
-                .onChange(async (v) => {
-                  this.gripEnabled = v;
-                  AppStorage.SetOrCreate<boolean>('gripEnabled', v);
-                  if (!v) {
-                    const cur = AppStorage.Get<number>('gripSide') || 0;
-                    AppStorage.SetOrCreate<number>('gripSide', cur === 0 ? 1 : (cur === 1 ? 0 : 1));
-                    AppStorage.SetOrCreate<number>('gripSide', 1);
+              LumenSectionLabel({ isDark: this.isDark, title: '浏览', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenSelectRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_home'),
+                  tone: 'teal',
+                  title: '默认标签页',
+                  selected: this.defaultTab,
+                  fontFamily: this.appFontFamily,
+                  options: this.tabs,
+                  onSelect: async (idx: number) => {
+                    this.defaultTab = idx;
+                    await this.prefs.putInt('default_tab', idx);
                   }
-                  await this.prefs.putBoolean('grip_enabled', v);
                 })
+              }
+
+              LumenSectionLabel({ isDark: this.isDark, title: '媒体', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenSelectRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_play'),
+                  tone: 'lilac',
+                  title: '视频自动播放',
+                  selected: this.videoAutoplay,
+                  fontFamily: this.appFontFamily,
+                  options: this.autoplayModes,
+                  onSelect: async (idx: number) => {
+                    this.videoAutoplay = idx;
+                    await this.prefs.putInt('video_autoplay', idx);
+                  }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_volume_off'),
+                  tone: 'amber',
+                  title: '视频默认静音',
+                  isOn: this.videoPreviewMute,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.videoPreviewMute = value;
+                    AppStorage.SetOrCreate<boolean>('videoPreviewMute', value);
+                    await this.prefs.putBoolean('video_preview_mute', value);
+                  }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_pip'),
+                  tone: 'blue',
+                  title: '主贴画中画',
+                  subtitle: '后台小窗继续播放',
+                  isOn: this.pipEnabled,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.pipEnabled = value;
+                    AppStorage.SetOrCreate<boolean>('pipEnabled', value);
+                    await this.prefs.putBoolean('pip_enabled', value);
+                  }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_pip'),
+                  tone: 'blue',
+                  title: '列表画中画',
+                  subtitle: '列表预览滑出屏幕自动小窗',
+                  isOn: this.videoListPip,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.videoListPip = value;
+                    AppStorage.SetOrCreate<boolean>('videoListPip', value);
+                    await this.prefs.putBoolean('video_list_pip', value);
+                  }
+                })
+              }
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '画中画需要在系统设置里允许本应用后台悬浮窗。'
+              })
+
+              LumenSectionLabel({ isDark: this.isDark, title: '链接', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_link'),
+                  tone: 'blue',
+                  title: '应用内打开链接',
+                  isOn: this.openLinksInApp,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.openLinksInApp = value;
+                    AppStorage.SetOrCreate('openLinksInApp', value);
+                    await this.prefs.putBoolean('open_links_in_app', value);
+                  }
+                })
+              }
+
+              LumenSectionLabel({ isDark: this.isDark, title: '操作体验', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenToggleRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_target'),
+                  tone: 'teal',
+                  title: '智感握姿',
+                  subtitle: '根据握持侧自动切换按钮位置',
+                  isOn: this.gripEnabled,
+                  fontFamily: this.appFontFamily,
+                  onChange: async (value: boolean) => {
+                    this.gripEnabled = value;
+                    AppStorage.SetOrCreate<boolean>('gripEnabled', value);
+                    if (!value) {
+                      AppStorage.SetOrCreate<number>('gripSide', 1);
+                    }
+                    await this.prefs.putBoolean('grip_enabled', value);
+                  }
+                })
+              }
+
+              Blank().height(76 + this.bottomInset)
             }
-            .width('100%').height(56).padding({ left: 16, right: 16 })
-            }
-            .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8))
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(pageBg(this.isDark))
-      }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .width('100%').layoutWeight(1)
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
     }
-    .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '习惯设置' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
   }
 
   onBackPress(): boolean {
@@ -302,4 +277,3 @@ struct HabitsSettingsPage {
     }
   }
 }
-

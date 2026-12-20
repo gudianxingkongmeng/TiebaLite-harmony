@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=360, initial-scale=1, viewport-fit=cover">
+<title>原生纸 · 贴吧 Lite</title>
+<style>
+:root{
+  --safe-top:44px; --safe-bottom:24px;
+  --bg:#F7F8FA; --surface:#FFFFFF; --surface-2:#F2F4F7;
+  --ink:#0E1116; --ink-2:#565D69; --ink-3:#6E7683;
+  --line:#E5E8ED; --line-2:#D8DCE3;
+  --accent:#0A59F7; --accent-weak:#EAF1FF; --accent-ink:#0A59F7;
+  --like:#E5484D; --warn:#B25E09;
+  --glass:rgba(255,255,255,.86); --glass-line:rgba(15,20,28,.07);
+  --shadow:0 10px 30px rgba(20,28,40,.10);
+  --font:"Noto Sans SC","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"SF Mono","JetBrains Mono","Consolas",monospace;
+}
+html[data-theme="dark"]{
+  --bg:#000000; --surface:#0C0D0F; --surface-2:#141519;
+  --ink:#F1F3F6; --ink-2:#A7AEB9; --ink-3:#8B929D;
+  --line:#1E2024; --line-2:#2A2D33;
+  --accent:#6E9BFF; --accent-weak:#16233D; --accent-ink:#9DB9FF;
+  --like:#FF6B6B; --warn:#E0A458;
+  --glass:rgba(18,19,22,.82); --glass-line:rgba(255,255,255,.08);
+  --shadow:0 12px 32px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  width:360px;height:800px;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--font);font-size:14px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+img{display:block;max-width:100%}
+button{font-family:inherit;color:inherit;background:none;border:0;padding:0}
+a{color:inherit;text-decoration:none}
+.screen{position:relative;width:360px;height:800px;overflow:hidden;background:var(--bg)}
+.scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+
+/* HDS navigation: 56vp title bar + 32vp blur, content starts at 88 + safeTop */
+.status{
+  position:absolute;z-index:60;top:0;left:0;right:0;height:44px;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:6px 22px 0;font-size:13.5px;font-weight:600;letter-spacing:.2px;
+}
+.status .right{display:flex;align-items:center;gap:5px}
+.status svg{display:block}
+.hdsbar{
+  position:absolute;z-index:50;top:0;left:0;right:0;height:100px;
+  padding-top:44px;
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(24px) saturate(150%);
+  backdrop-filter:blur(24px) saturate(150%);
+  border-bottom:.5px solid var(--glass-line);
+}
+.nav{height:56px;display:flex;align-items:center;gap:6px;padding:0 14px}
+.nav .title{font-size:17px;font-weight:650;letter-spacing:.2px}
+.nav .left{display:flex;align-items:center;gap:8px;min-width:44px}
+.nav .spacer{flex:1}
+.nav .actions{display:flex;align-items:center;gap:4px;margin-right:-6px}
+.iconbtn{
+  width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  color:var(--ink);
+}
+.iconbtn:active{background:var(--surface-2)}
+.back{
+  width:36px;height:36px;border-radius:50%;margin-left:-8px;
+  display:flex;align-items:center;justify-content:center;color:var(--ink);
+}
+.navtext{font-size:14px;color:var(--accent-ink);font-weight:500}
+.navpill{
+  height:30px;padding:0 14px;border-radius:15px;
+  background:var(--accent);color:#fff;font-size:13px;font-weight:600;
+  display:flex;align-items:center;
+}
+html[data-theme="dark"] .navpill{color:#071022}
+.navpill.dim{opacity:.4}
+.fade{
+  position:absolute;z-index:40;top:100px;left:0;right:0;height:32px;pointer-events:none;
+  background:linear-gradient(to bottom,var(--bg) 0%,rgba(247,248,250,0) 100%);
+}
+html[data-theme="dark"] .fade{background:linear-gradient(to bottom,#000 0%,rgba(0,0,0,0) 100%)}
+.page{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  padding-top:132px;padding-bottom:126px}
+.page::-webkit-scrollbar{display:none}
+.page.noTab{padding-bottom:calc(var(--safe-bottom) + 30px)}
+.page.hasReply{padding-bottom:calc(var(--safe-bottom) + 84px)}
+.page.hasManage{padding-bottom:calc(var(--safe-bottom) + 92px)}
+
+/* HDS floating tab bar: 56vp, 16vp sides, 20vp above safe area */
+.tabbar{
+  position:absolute;z-index:55;left:16px;right:16px;
+  bottom:calc(20px + var(--safe-bottom));height:56px;border-radius:28px;
+  display:flex;align-items:stretch;
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(26px) saturate(170%);
+  backdrop-filter:blur(26px) saturate(170%);
+  border:.5px solid var(--glass-line);
+  box-shadow:0 8px 26px rgba(16,24,40,.10);
+}
+html[data-theme="dark"] .tabbar{box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.tab{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:var(--ink-3);font-size:10px;font-weight:500;position:relative;
+}
+.tab.on{color:var(--accent-ink);font-weight:600}
+.tab .dot{position:absolute;top:10px;right:26px;width:5px;height:5px;border-radius:50%;background:var(--like)}
+.homebar{
+  position:absolute;z-index:59;bottom:9px;left:50%;transform:translateX(-50%);
+  width:120px;height:4px;border-radius:3px;background:var(--ink);opacity:.22;
+}
+
+/* common */
+.avatar{border-radius:50%;object-fit:cover;background:var(--surface-2);flex:none}
+.pill{display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
+.hair{height:.5px;background:var(--line);border:0;margin:0}
+.meta{font-size:11.5px;color:var(--ink-3);line-height:1.4}
+.strong{font-weight:600}
+.accent{color:var(--accent-ink)}
+.tnum{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.empty-fade{position:absolute;z-index:20;left:0;right:0;bottom:0;height:72px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(247,248,250,0),var(--bg))}
+html[data-theme="dark"] .empty-fade{background:linear-gradient(to bottom,rgba(0,0,0,0),#000)}
+.composer-fade{position:absolute;z-index:54;left:0;right:0;bottom:0;height:118px;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(247,248,250,0) 0%,var(--bg) 64%)}
+html[data-theme="dark"] .composer-fade{background:linear-gradient(to bottom,rgba(0,0,0,0) 0%,#000 64%)}
+</style>
+<link rel="stylesheet" href="a.css">
+</head>
+<body>
+<div class="screen" id="screen"></div>
+<script src="base.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

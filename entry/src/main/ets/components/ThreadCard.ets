@@ -1,7 +1,7 @@
 ﻿import { Dict } from '../core/types/Dict';
 import Avatar from './Avatar';
 import ThreadImageGrid from './ThreadImageGrid';
-import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithWhite, blendWithBg, darkenColor, pageBg, cardBg, cardRadius, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor } from '../core/utils/DataHelper';
+import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithWhite, blendWithBg, darkenColor, pageBg, cardBg, cardRadius, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, formatLikeCount } from '../core/utils/DataHelper';
 import router from '@ohos.router';
 import { NavigationHelper } from '../core/utils/NavigationHelper';
 import pasteboard from '@ohos.pasteboard';
@@ -329,7 +329,7 @@ export default struct ThreadCard {
               Image($r('app.media.ic_favorite')).width(Math.round(18 * this.fontScale)).height(Math.round(18 * this.fontScale)).fillColor(textSecondary(this.isDark)).opacity(0.5)
             }
             if (this.likeCount > 0) {
-              Text(this.formatCount(this.likeCount)).fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(this.liked ? '#FF4444' : textTertiary(this.isDark)).margin({ left: 3 })
+              Text(this.likeText()).fontFamily(this.appFontFamily).fontSize(Math.round(12 * this.fontScale)).fontColor(this.liked ? '#FF4444' : textTertiary(this.isDark)).margin({ left: 3 })
             }
           }
           .padding({ left: 6, right: 6, top: 4, bottom: 4 })
@@ -860,10 +860,16 @@ export default struct ThreadCard {
     if (this.onShareClick) this.onShareClick(url);
   }
 
+  /** 分享 / 回复数：≤0 空串，≥10000 才缩写（保持原有格式化）。 */
   private formatCount(n: number): string {
     if (n <= 0) return '';
     if (n >= 10000) return (n / 10000).toFixed(1) + 'w';
     return String(n);
+  }
+
+  /** 点赞数：1~9999 显示具体数字，≥10000 才缩写为「1.2w」。 */
+  private likeText(): string {
+    return formatLikeCount(this.likeCount);
   }
 
   private formatHotNum(n: number): string {

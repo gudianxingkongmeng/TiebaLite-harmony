@@ -24,6 +24,8 @@ export default interface ITiebaApi {
   getMemberInfo(forumId: number, callback: ApiCallback<Dict>): void;
   forumRuleDetail(forumId: number, callback: ApiCallback<Dict>): void;
   getHistoryForum(history: string, callback: ApiCallback<Dict>): void;
+  /** 吧广场：按分类名取吧列表（cmd 309653）。 */
+  getSquareForums(className: string, page: number, callback: ApiCallback<Dict>): void;
 
   // Forum Page (Thread List)
   frsPage(forumName: string, page: number, loadType: number, sortType: number, tabId: number, callback: ApiCallback<Dict>): void;

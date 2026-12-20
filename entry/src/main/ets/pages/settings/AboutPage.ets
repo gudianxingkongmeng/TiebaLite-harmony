@@ -4,139 +4,246 @@ import router from '@ohos.router';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
 import promptAction from '@ohos.promptAction';
 import pasteboard from '@ohos.pasteboard';
-import { blendWithBg, pageBg, cardBg, cardRadius, textPrimary, textSecondary, textTertiary, dividerColor, glassTopBarSurface, glassTopBarGradient, glassTopBarEffect, glassBackdropBlur } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
+import { HdsNavDestination } from '@kit.UIDesignKit';
+import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import {
+  LumenSectionLabel,
+  LumenGroup,
+  LumenDivider,
+  LumenNavRow,
+  lumenPal
+} from '../../components/lumen/LumenSettingsKit';
 
 // 版本号统一取自 AppScope/app.json5 生成的 BuildProfile，避免和安装包里的实际版本脱节
-const APP_VERSION = '4.0.0 Beta 4.5.7';
-const APP_VERSION_CODE = '390989';
+const APP_VERSION = '4.6.0';
+const APP_VERSION_CODE = '390990';
 // 构建日期：记录打包发布的那一天，是常量而非运行时的当前日期。
 // 之前用 new Date() 导致每次打开关于页显示的都是"今天"。
-const APP_BUILD_DATE = '2026-11-15';
+const APP_BUILD_DATE = '2026-12-20';
 const GITHUB_URL = 'https://github.com/gudianxingkongmeng/TiebaLite-harmony';
 
 @Entry
 @Component
 struct AboutPage {
-  @StorageLink('headerAlpha') headerAlpha: number = 25;
-  @State topInset: number = 24;
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
   @StorageLink('appFontFamily') appFontFamily: string = '';
+  @State topInset: number = 24;
+  @State bottomInset: number = 0;
   @State buildDate: string = '';
+  private scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => { this.topInset = v; }).catch(() => {});
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void TopInsetHelper.get(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.topInset = v;
+    }).catch(() => {
+    });
+    void TopInsetHelper.getBottom(getContext(this) as common.UIAbilityContext).then((v: number): void => {
+      this.bottomInset = v;
+    }).catch(() => {
+    });
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
     this.buildDate = APP_BUILD_DATE;
   }
+
   onIsDarkChange(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
   onPageShow(): void {
-    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, pageBg(this.isDark));
+    void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
+  }
+
+  private openRepository(): void {
+    AlertDialog.show({
+      title: '开源仓库',
+      message: GITHUB_URL,
+      primaryButton: {
+        value: '复制',
+        action: () => {
+          const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, GITHUB_URL);
+          pasteboard.getSystemPasteboard().setData(data).then(() => {
+            promptAction.showToast({ message: '已复制' });
+          }).catch(() => {
+            promptAction.showToast({ message: '复制失败' });
+          });
+        }
+      },
+      secondaryButton: {
+        value: '打开',
+        action: () => {
+          const ctx = getContext(this) as common.UIAbilityContext;
+          if (!ctx) {
+            return;
+          }
+          try {
+            ctx.openLink(GITHUB_URL).catch(() => {
+              this.startAbilityExternal(GITHUB_URL, ctx);
+            });
+          } catch (e) {
+            this.startAbilityExternal(GITHUB_URL, ctx);
+          }
+        }
+      },
+      cancel: () => {
+      }
+    });
+  }
+
+  @Builder
+  private Brand() {
+    Column() {
+      Stack() {
+        Image($r('app.media.ic_tieba_logo'))
+          .width(40)
+          .height(40)
+          .fillColor(lumenPal(this.isDark).accent)
+      }
+      .width(72)
+      .height(72)
+      .backgroundColor(lumenPal(this.isDark).accentWeak)
+      .borderRadius(20)
+
+      Text('贴吧 Lite')
+        .fontFamily(this.appFontFamily)
+        .fontSize(18)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(lumenPal(this.isDark).ink)
+        .margin({ top: 14 })
+      Text('一个纯净的第三方贴吧客户端')
+        .fontFamily(this.appFontFamily)
+        .fontSize(11.5)
+        .fontColor(lumenPal(this.isDark).ink3)
+        .margin({ top: 4 })
+      Text(APP_VERSION + ' (' + APP_VERSION_CODE + ')')
+        .fontFamily(this.appFontFamily)
+        .fontSize(10.5)
+        .fontColor(lumenPal(this.isDark).ink3)
+        .margin({ top: 12 })
+      Text('构建日期: ' + this.buildDate)
+        .fontFamily(this.appFontFamily)
+        .fontSize(10.5)
+        .fontColor(lumenPal(this.isDark).ink3)
+        .margin({ top: 2 })
+    }
+    .width('100%')
+    .padding({ top: 24, bottom: 20 })
+    .alignItems(HorizontalAlign.Center)
   }
 
   build() {
-    Stack() {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(pageBg(this.isDark))
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      Column() {
-        Row() {
-          Image($r('app.media.ic_arrow_back')).width(22).height(22).fillColor(textPrimary(this.isDark)).onClick(() => router.back())
-          Text('关于').fontFamily(this.appFontFamily).fontSize(16).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ left: 16 })
-          Blank()
-        }
-      .padding({ left: 12, right: 12, bottom: 12, top: 12 + this.topInset }).width('100%')
-      .linearGradient(glassTopBarGradient(pageBg(this.isDark), this.isDark, this.headerAlpha))
-        .backgroundEffect(glassTopBarEffect(this.headerAlpha))
-      .border({ width: { bottom: 1 }, color: dividerColor(this.isDark) })
-.position({ x: 0, y: 0 })
-.zIndex(2)
+    HdsNavDestination() {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(lumenPal(this.isDark).bg)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-      Scroll() {
-        Column() {
+        Scroll(this.scroller) {
+          Row() {
+            Column() {
+              Blank().height(88 + this.topInset)
+              this.Brand()
 
-        Blank().height(46 + this.topInset)
-          Column() {
-            Circle().width(72).height(72).fill(blendWithBg(this.primaryColor, 0.20, this.isDark))
-            Text('TiebaLite').fontFamily(this.appFontFamily).fontSize(22).fontWeight(FontWeight.Bold).fontColor(textPrimary(this.isDark)).margin({ top: 12 })
-            Text('一个纯净的第三方贴吧客户端').fontFamily(this.appFontFamily).fontSize(14).fontColor(textSecondary(this.isDark)).margin({ top: 4 })
-            Text(APP_VERSION + ' (' + APP_VERSION_CODE + ')').fontFamily(this.appFontFamily).fontSize(13).fontColor(textTertiary(this.isDark)).margin({ top: 12 })
-            Text('构建日期: ' + this.buildDate).fontFamily(this.appFontFamily).fontSize(12).fontColor(textTertiary(this.isDark)).margin({ top: 2 })
-          }
-          .width('100%').padding({ top: 32, bottom: 24 }).alignItems(HorizontalAlign.Center)
-
-          Divider().height(9).color(blendWithBg(this.primaryColor, 0.06, this.isDark)).width('100%')
-
-          Column() {
-            this.menuItem($r('app.media.ic_info'), '开源仓库', () => {
-              AlertDialog.show({
-                title: '开源仓库',
-                message: GITHUB_URL,
-                primaryButton: {
-                  value: '复制',
-                  action: () => {
-                    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, GITHUB_URL);
-                    pasteboard.getSystemPasteboard().setData(data).then(() => {
-                      promptAction.showToast({ message: '已复制' });
-                    }).catch(() => {
-                      promptAction.showToast({ message: '复制失败' });
+              LumenSectionLabel({ isDark: this.isDark, title: '关于', fontFamily: this.appFontFamily })
+              LumenGroup({ isDark: this.isDark }) {
+                LumenNavRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_link'),
+                  tone: 'teal',
+                  title: '开源仓库',
+                  value: 'GitHub',
+                  fontFamily: this.appFontFamily,
+                  onTap: () => {
+                    this.openRepository();
+                  }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenNavRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_drafts'),
+                  tone: 'ink',
+                  title: '许可证',
+                  value: 'GPL-3.0',
+                  fontFamily: this.appFontFamily,
+                  onTap: () => {
+                    AlertDialog.show({
+                      title: '许可证',
+                      message: 'GNU GENERAL PUBLIC LICENSE\nVersion 3',
+                      confirm: { value: '确定', action: () => {
+                      } }
                     });
                   }
-                },
-                secondaryButton: {
-                  value: '打开',
-                  action: () => {
-                    const ctx = getContext(this) as common.UIAbilityContext;
-                    if (!ctx) return;
-                    try {
-                      ctx.openLink(GITHUB_URL).catch(() => {
-                        this.startAbilityExternal(GITHUB_URL, ctx);
-                      });
-                    } catch (e) {
-                      this.startAbilityExternal(GITHUB_URL, ctx);
-                    }
+                })
+                LumenDivider({ isDark: this.isDark })
+                LumenNavRow({
+                  isDark: this.isDark,
+                  icon: $r('app.media.ic_info'),
+                  tone: 'ink',
+                  title: '免责声明',
+                  fontFamily: this.appFontFamily,
+                  onTap: () => {
+                    AlertDialog.show({
+                      title: '免责声明',
+                      message: '本应用为第三方客户端，使用贴吧公开API。\n不会收集任何用户数据。',
+                      confirm: { value: '确定', action: () => {
+                      } }
+                    });
                   }
-                },
-                cancel: () => {}
-              });
-            })
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 48 })
-            this.menuItem($r('app.media.ic_drafts'), '许可证', () => {
-              AlertDialog.show({
-                title: '许可证',
-                message: 'GNU GENERAL PUBLIC LICENSE\nVersion 3',
-                confirm: { value: '确定', action: () => {} }
-              });
-            })
-            Divider().height(1.5).color(dividerColor(this.isDark)).margin({ left: 48 })
-            this.menuItem($r('app.media.ic_info'), '免责声明', () => {
-              AlertDialog.show({
-                title: '免责声明',
-                message: '本应用为第三方客户端，使用贴吧公开API。\n不会收集任何用户数据。',
-                confirm: { value: '确定', action: () => {} }
-              });
-            })
+                })
+              }
+
+              Text('第三方客户端 · 与百度贴吧官方无关')
+                .fontFamily(this.appFontFamily)
+                .fontSize(10.5)
+                .fontColor(lumenPal(this.isDark).ink3)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .margin({ top: 24 })
+
+              Blank().height(76 + this.bottomInset)
+            }
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({ left: 16, right: 16 })
           }
-          .width('100%').backgroundColor(cardBg(this.isDark)).borderRadius(cardRadius(8)).margin({ top: 12 })
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Top)
         }
-        .width('100%').padding({ bottom: 32 }).backgroundColor(pageBg(this.isDark))
-      }
+        .width('100%')
+        .height('100%')
         .scrollBar(BarState.Off)
-      .layoutWeight(1).width('100%')
+        .align(Alignment.Top)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      }
+      .width('100%')
+      .height('100%')
+      .alignContent(Alignment.TopStart)
     }
-    .width('100%').height('100%').justifyContent(FlexAlign.Start)
-    }
-    .width('100%').height('100%').backgroundColor(pageBg(this.isDark))
+    .width('100%')
+    .height('100%')
+    .backgroundColor(lumenPal(this.isDark).bg)
+    .titleBar({
+      content: {
+        title: { mainTitle: '关于' },
+        backIcon: {
+          icon: $r('app.media.ic_arrow_back'),
+          action: () => NavigationHelper.back()
+        }
+      },
+      style: hdsTitleBarStyle(this.isDark),
+      avoidLayoutSafeArea: true
+    })
+    .bindToScrollable([this.scroller])
   }
 
   private startAbilityExternal(url: string, ctx: common.UIAbilityContext): void {
-    if (!ctx) return;
+    if (!ctx) {
+      return;
+    }
     try {
       ctx.startAbility({
         action: 'ohos.want.action.viewData',
@@ -145,19 +252,8 @@ struct AboutPage {
       }).catch((e: Error) => {
         console.error('TiebaLite: openExternal failed err=' + JSON.stringify(e));
       });
-    } catch (e) {}
-  }
-
-  @Builder
-  private menuItem(iconRes: Resource, label: string, onClick: () => void) {
-    Row() {
-      Image(iconRes).width(18).height(18).fillColor(textPrimary(this.isDark))
-      Text(label).fontFamily(this.appFontFamily).fontSize(16).fontColor(textPrimary(this.isDark)).margin({ left: 12 })
-      Blank()
-      Image($r('app.media.ic_arrow_back')).width(16).height(16).fillColor(textTertiary(this.isDark)).rotate({ angle: 180 })
+    } catch (e) {
     }
-    .width('100%').height(48).padding({ left: 16, right: 16 })
-    .onClick(() => onClick())
   }
 
   onBackPress(): boolean {
@@ -194,4 +290,3 @@ struct AboutPage {
     }
   }
 }
-

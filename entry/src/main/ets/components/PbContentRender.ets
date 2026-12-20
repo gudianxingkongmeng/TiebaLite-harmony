@@ -7,7 +7,8 @@ import PreferencesManager from '../core/storage/PreferencesManager';
 import NetworkUtil from '../core/utils/NetworkUtil';
 import VideoPlayer from './VideoPlayer';
 import { saveRecentForum } from '../core/utils/RecentForumHelper';
-import common from '@ohos.app.ability.common';
+import { openLink } from '../core/utils/LinkOpener';
+import { lumenEnterEffect } from './lumen/LumenMotion';
 
 interface ContentGroup {
   isInline: boolean;
@@ -128,42 +129,8 @@ export default struct PbContentRender {
         return;
       }
     }
-    PreferencesManager.getInstance().getBoolean('open_links_in_app', true).then((inApp: boolean) => {
-      if (inApp) {
-        AppRouter.navigate('webview', { url: url });
-      } else {
-        this.openExternal(url);
-      }
-    }).catch(() => {
-      AppRouter.navigate('webview', { url: url });
-    });
-  }
-
-  private openExternal(url: string): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
-    if (!ctx) return;
-    try {
-      ctx.openLink(url).catch(() => {
-        this.startAbilityExternal(url, ctx);
-      });
-      return;
-    } catch (e) {}
-    this.startAbilityExternal(url, ctx);
-  }
-
-  private startAbilityExternal(url: string, ctx: common.UIAbilityContext): void {
-    if (!ctx) return;
-    try {
-      ctx.startAbility({
-        action: 'ohos.want.action.viewData',
-        entities: ['entity.system.browsable'],
-        uri: url
-      }).catch((e: Error) => {
-        console.error('TiebaLite: openExternal failed url=' + url.substring(0, 80) + ' err=' + JSON.stringify(e));
-      });
-    } catch (e) {
-      console.error('TiebaLite: openExternal failed url=' + url.substring(0, 80) + ' err=' + JSON.stringify(e));
-    }
+    // 普通链接：统一交给 LinkOpener，按「应用内打开链接」开关决定 WebView 或系统浏览器
+    openLink(url);
   }
 
   private buildGroups(): ContentGroup[] {
@@ -210,12 +177,12 @@ export default struct PbContentRender {
                         .width(Math.round(14 * this.fontScale)).height(Math.round(14 * this.fontScale))
                         .objectFit(ImageFit.Contain).verticalAlign(ImageSpanAlignment.CENTER)
                       Span(' ' + seg.text)
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                        .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                         .fontColor('#4477E0')
                         .onClick(() => { this.openUrl(seg.text); })
                     } else {
                       Span(seg.text)
-                        .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                        .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                         .fontColor(textPrimary(this.isDark))
                     }
                   }, (seg: UrlSeg) => seg.text + (seg.isUrl ? '#u' : (seg.isEmoji ? '#e' : '#t')))
@@ -231,18 +198,18 @@ export default struct PbContentRender {
                       .width(Math.round(14 * this.fontScale)).height(Math.round(14 * this.fontScale))
                       .objectFit(ImageFit.Contain).verticalAlign(ImageSpanAlignment.CENTER)
                     Span(' ' + seg.text)
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                      .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                       .fontColor('#4477E0')
                       .onClick(() => { this.openUrl(seg.text); })
                   } else {
                     Span(seg.text)
-                      .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                      .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                       .fontColor(textPrimary(this.isDark))
                   }
                 }, (seg: UrlSeg) => seg.text + (seg.isUrl ? '#u' : (seg.isEmoji ? '#e' : '#t')))
               } else if (Number(item.type) === 4 && (item.text || item.c)) {
                 Span(String(item.text || item.c || ''))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                  .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                   .fontColor('#4477E0')
               } else if (Number(item.type) === 18 && (item.text || item.c) && this.getType18EmojiUrl(item)) {
                 ImageSpan(this.getType18EmojiUrl(item).replace('https://', 'http://'))
@@ -254,16 +221,16 @@ export default struct PbContentRender {
                   .verticalAlign(ImageSpanAlignment.CENTER)
               } else if (Number(item.type) === 18) {
                 Span(String(item.text || item.c || ''))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                  .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                   .fontColor(textPrimary(this.isDark))
               } else if (item.c || item.text) {
                 Span(String(item.c || item.text || ''))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                  .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                   .fontColor(textPrimary(this.isDark))
               }
             })
           }
-          .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).lineHeight(Math.round(24 * this.fontScale)).letterSpacing(0.4).textAlign(TextAlign.Start).width('100%')
+          .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale)).lineHeight(Math.round(27 * this.fontScale)).letterSpacing(0.4).textAlign(TextAlign.Start).width('100%')
         } else {
           ForEach(group.items, (item: Dict, gi: number) => {
             if (Number(item.type) === 1 && String(item.link || '')) {
@@ -272,7 +239,7 @@ export default struct PbContentRender {
                   Image($r('app.media.ic_link')).width(Math.round(14 * this.fontScale)).height(Math.round(14 * this.fontScale))
                     .fillColor('#4477E0').margin({ right: 4 })
                   Text(String(item.text || item.link || ''))
-                    .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
+                    .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                     .fontColor('#4477E0')
                     .onClick(() => { this.openUrl(String(item.link || '')); })
                 }
@@ -301,12 +268,13 @@ Image(this.imgAllowed() ? this.toHttps(this.getImgSrc(item)) : '')
                   .width('100%')
                   .clip(true)
                   .margin({ top: 8, bottom: 8 })
+                  .transition(lumenEnterEffect())
                   .onClick(() => {
                     this.navigatePhotoView(group.origIndices[gi]);
                   })
                 } else {
 Text(String(item.text || item.c || ''))
-                    .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale)).fontColor(textPrimary(this.isDark)).lineHeight(Math.round(24 * this.fontScale)).letterSpacing(0.4).width('100%').padding({ top: 4, bottom: 4 })
+                    .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale)).fontColor(textPrimary(this.isDark)).lineHeight(Math.round(27 * this.fontScale)).letterSpacing(0.4).width('100%').padding({ top: 4, bottom: 4 })
                 }
               }
               // maxWidth 使 padding 生效，width('100%') 会导致 padding 失效并溢出
@@ -372,6 +340,7 @@ Text(String(item.text || item.c || ''))
                 }
               }
               .width('100%')
+              .transition(lumenEnterEffect())
             } else if (Number(item.type) === 3 || Number(item.type) === 20) {
               Column() {
                 if (this.toHttps(this.getImgSrc(item))) {
@@ -392,6 +361,7 @@ Image(this.imgAllowed() ? this.toHttps(this.getImgSrc(item)) : '')
                   .width('100%')
                   .clip(true)
                   .margin({ top: 8, bottom: 8 })
+                  .transition(lumenEnterEffect())
                     .onClick(() => {
                     this.navigatePhotoView(group.origIndices[gi]);
                   })
@@ -434,14 +404,14 @@ Image(this.imgAllowed() ? this.toHttps(this.getImgSrc(item)) : '')
               .onClick(() => {
                 const md5: string = String(item.voiceMD5 || item.voice_md5 || item.voiceMd5 || '');
                 if (md5.length > 0) {
-                  AppRouter.navigate('webview', { url: 'https://tiebac.baidu.com/c/p/voice?voice_md5=' + md5 + '&play_from=pb_voice_play' });
+                  openLink('https://tiebac.baidu.com/c/p/voice?voice_md5=' + md5 + '&play_from=pb_voice_play');
                 } else if (item.link) {
-                  AppRouter.navigate('webview', { url: String(item.link) });
+                  openLink(String(item.link));
                 }
               })
             } else if (Number(item.type) === 8) {
               Text(String(item.text || ''))
-                .fontFamily(this.appFontFamily).fontSize(Math.round(15 * this.fontScale))
+                .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
                 .fontColor('#4477E0')
                 .onClick(() => {})
             } else {
@@ -451,8 +421,8 @@ Image(this.imgAllowed() ? this.toHttps(this.getImgSrc(item)) : '')
                     .width(20).height(20).flexShrink(0)
 } else {
                 Text(String(item.text || item.c || ''))
-                  .fontFamily(this.appFontFamily).fontSize(Math.round(16 * this.fontScale))
-                  .fontColor(textPrimary(this.isDark)).lineHeight(Math.round(24 * this.fontScale)).letterSpacing(0.4).padding({ top: 2, bottom: 2 }).width('100%')
+                  .fontFamily(this.appFontFamily).fontSize(Math.round(15.5 * this.fontScale))
+                  .fontColor(textPrimary(this.isDark)).lineHeight(Math.round(27 * this.fontScale)).letterSpacing(0.4).padding({ top: 2, bottom: 2 }).width('100%')
               }
               }
             }
@@ -629,9 +599,9 @@ Image(this.imgAllowed() ? this.toHttps(this.getImgSrc(item)) : '')
     } else {
       const vid = String(item.vid || '');
       if (vid) {
-        AppRouter.navigate('webview', { url: 'https://tieba.baidu.com/mo/v/?vid=' + vid });
+        openLink('https://tieba.baidu.com/mo/v/?vid=' + vid);
       } else if (item.link) {
-        AppRouter.navigate('webview', { url: String(item.link) });
+        openLink(String(item.link));
       }
     }
   }

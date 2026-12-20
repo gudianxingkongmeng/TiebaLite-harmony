@@ -97,6 +97,10 @@ export default class ThemeProvider {
     }
   }
 
+  getDarkMode(): DarkMode {
+    return this.config.darkMode;
+  }
+
   async setDarkMode(mode: DarkMode): Promise<void> {
     this.config.darkMode = mode;
     await PreferencesManager.getInstance().putInt('dark_mode', mode);
@@ -148,8 +152,6 @@ export default class ThemeProvider {
     AppStorage.SetOrCreate('tertiaryColor', scheme.tertiary);
     AppStorage.SetOrCreate('fontScale', this.config.fontScale);
     AppStorage.SetOrCreate('appFontFamily', this.getFontFamily());
-    AppStorage.SetOrCreate('navStyle', 0);
-    AppStorage.SetOrCreate('showNavLabels', true);
     const isAmoled = this.config.themeIndex === 6 ? true : this.config.isAmoled;
     AppStorage.SetOrCreate('isAmoled', isAmoled);
     AppStorage.SetOrCreate('darkMode', this.config.darkMode);

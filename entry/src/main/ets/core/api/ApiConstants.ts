@@ -47,6 +47,7 @@ export const URLS = {
   GET_MEMBER_INFO: '/c/f/forum/getMemberInfo',
   FORUM_RULE_DETAIL: '/c/f/forum/forumRuleDetail',
   GET_HISTORY_FORUM: '/c/f/forum/gethistoryforum',
+  GET_FORUM_SQUARE: '/c/f/forum/getForumSquare',
   HOT_THREAD_LIST: '/c/f/forum/hotThreadList',
   TOPIC_LIST: '/c/f/recommend/topicList',
   USER_LIKE: '/c/f/concern/userlike',
@@ -87,6 +88,27 @@ export const PROTO_CMDS = {
   USER_POST: '303002',
   GET_USER_INFO: '303024',
   GET_HISTORY_FORUM: '309601',
+  GET_FORUM_SQUARE: '309653',
   ADD_POLL_POST: '309006',
   GENERAL_TAB_LIST: '309622'
 };
+
+/**
+ * 各接口族应使用的客户端版本（对齐 aiotieba 与安卓版 TiebaLite）
+ *
+ * - MINI: 老版 mini 接口（/c/f/excellent/personalized、/c/f/forum/forumrecommend、
+ *   /c/f/pb/floor、/c/u/feed/userpost、/c/s/searchpost）使用 8.0.8.0，
+ *   其中 personalized 在安卓接口声明里显式要求 8.0.8.0。
+ * - MINI_LEGACY: 少数只剩 7.2.0.0 数据的老 JSON 接口，作为回退。
+ * - OFFICIAL: 官方 JSON 接口（/c/f/pb/page、/c/c/forum/sign 等）默认版本。
+ * - OFFICIAL_LEGACY: 官方接口新版失效时回退的 11.10.8.6（安卓 personalizedFlow 使用）。
+ * - NEW: 新接口（/c/s/msg、/c/u/feed/replyme 等）使用 8.2.2。
+ */
+export const API_CLIENT_VERSIONS = {
+  MINI: ClientVersion.MINI_V8,
+  MINI_LEGACY: ClientVersion.MINI_V7,
+  OFFICIAL: ClientVersion.TIEBA_V12,
+  OFFICIAL_LEGACY: ClientVersion.TIEBA_V11,
+  NEW: ClientVersion.NEW_V8
+};
+

@@ -1,4 +1,5 @@
-﻿import Ability from '@ohos.app.ability.UIAbility';
+import Ability from '@ohos.app.ability.UIAbility';
+import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import Window from '@ohos.window';
 import webview from '@ohos.web.webview';
 import DatabaseManager from '../core/storage/DatabaseManager';
@@ -6,6 +7,7 @@ import PreferencesManager from '../core/storage/PreferencesManager';
 import AccountManager from '../core/auth/AccountManager';
 import DeviceFingerprint from '../core/device/DeviceFingerprint';
 import ThemeProvider from '../core/theme/ThemeProvider';
+import { DarkMode } from '../core/theme/ThemeConfig';
 import MessagePollingService from '../service/MessagePollingService';
 import { setPendingDeepLink } from '../core/utils/DeepLinkHelper';
 import { GripDetector } from '../core/utils/GripDetector';
@@ -210,6 +212,20 @@ export default class EntryAbility extends Ability {
       }
     } catch (e) {
       console.warn('TiebaLite: cannot detect system dark mode');
+    }
+
+    // HDS 材质跟随系统 colorMode：把应用实际主题同步给系统，
+    // 否则应用浅色 + 系统深色时，HDS 顶栏/底栏会渲染成深色玻璃。
+    try {
+      const followSystem = ThemeProvider.getInstance().getDarkMode() === DarkMode.FOLLOW_SYSTEM;
+      const appDark = ThemeProvider.getInstance().isDarkTheme();
+      context.getApplicationContext().setColorMode(
+        followSystem ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+          : (appDark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT)
+      );
+      console.info('TiebaLite: sync app colorMode to ' + (followSystem ? 'FOLLOW_SYSTEM' : (appDark ? 'DARK' : 'LIGHT')));
+    } catch (e) {
+      console.warn('TiebaLite: sync app colorMode failed: ' + JSON.stringify(e));
     }
 
     try { console.info('TiebaLite: [A9] MessagePollingService.start'); MessagePollingService.getInstance().startPolling(); console.info('TiebaLite: [A9] done'); } catch (e) { console.error('TiebaLite: [A9] err: ' + JSON.stringify(e)); }

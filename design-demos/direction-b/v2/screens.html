@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>贴吧 Lite · 浮光 v2 修正稿</title>
+<style>
+:root{
+  --bg:#F3F5F8; --surface:#FFFFFF; --surface2:#EEF1F5;
+  --ink:#14161A; --ink2:#4A5058; --ink3:#8A9099; --line:#E4E8EE;
+  --accent:#0E8C7F; --accentInk:#0A6B63; --accentWeak:#DCF5EF;
+  --coral:#FF6B5E; --amber:#F2B31A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  background:#DCE2E9;color:var(--ink);padding:56px 48px 84px;-webkit-font-smoothing:antialiased}
+.head{max-width:1250px;margin:0 auto 34px}
+.head h1{font-size:28px;font-weight:700;letter-spacing:-.4px}
+.head p{margin-top:9px;font-size:13.5px;line-height:1.75;color:#4A5058;max-width:880px}
+.head .kv{margin-top:14px;display:flex;gap:26px;flex-wrap:wrap;font-size:12.5px;color:#5A626E}
+.head .kv b{color:#14161A;font-weight:600}
+.grid{display:flex;flex-wrap:wrap;gap:50px 44px;max-width:1250px;margin:0 auto}
+.device{width:390px}
+.device .cap{margin-top:12px;font-size:12.5px;line-height:1.6;color:#5A626E}
+.device .cap b{display:block;color:#14161A;font-size:13.5px;margin-bottom:2px}
+.screen{position:relative;width:390px;height:844px;border-radius:42px;overflow:hidden;
+  background:var(--bg);box-shadow:0 22px 54px rgba(16,32,44,.18),0 0 0 1px rgba(16,32,44,.06)}
+.sb{height:44px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 22px;font-size:12.5px;font-weight:600;position:relative;z-index:70}
+.sb .r{display:flex;gap:6px;align-items:center}
+.sb .r i{display:block;width:13px;height:8px;border-radius:2px;background:var(--ink);opacity:.8}
+.glass{position:absolute;left:0;top:0;width:100%;height:58px;z-index:50;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(243,245,248,.95) 0%,rgba(243,245,248,.52) 66%,rgba(243,245,248,0) 100%);
+  -webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px)}
+.glass.tall{height:112px}
+.body{position:relative;z-index:10;height:816px;overflow:hidden}
+.pill{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:13px;
+  background:var(--accentWeak);color:var(--accentInk);font-size:12px;font-weight:500;
+  border:.5px solid rgba(14,140,127,.18)}
+.lv{padding:1px 5px;border-radius:5px;background:#DCF5EF;color:#1E9E5A;font-size:9.5px;font-weight:600}
+.card{background:#fff;border-radius:20px;box-shadow:0 6px 18px rgba(16,32,44,.07)}
+.avatar{border-radius:50%;background:linear-gradient(135deg,#7FD1C4,#0E8C7F);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:600}
+.muted{color:var(--ink3)}
+.seg{display:inline-flex;padding:3px;border-radius:18px;background:#fff;
+  box-shadow:0 4px 12px rgba(16,32,44,.08)}
+.seg span{height:30px;line-height:30px;padding:0 13px;border-radius:15px;font-size:13px;color:var(--ink2)}
+.seg span.on{background:var(--accentWeak);color:var(--accentInk);font-weight:600}
+.navbar{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;width:342px;height:62px;
+  border-radius:31px;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+  box-shadow:0 10px 26px rgba(16,32,44,.16);display:flex;align-items:center;justify-content:space-around;z-index:60}
+.navbar div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--ink3)}
+.navbar div.on{color:var(--accentInk);font-weight:600}
+.navbar em{display:block;width:20px;height:20px;border-radius:6px;background:currentColor;opacity:.22}
+.tabs{display:flex;align-items:center;gap:22px;padding:0 16px;height:44px;font-size:14.5px;color:var(--ink3)}
+.tabs .on{color:var(--ink);font-weight:700;position:relative}
+.tabs .on::after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:-11px;
+  width:20px;height:3px;border-radius:2px;background:var(--accent)}
+.tlist{height:100%;padding:6px 16px 0;overflow:hidden}
+.tcard{background:#fff;border-radius:20px;padding:13px 14px;margin-bottom:10px;
+  box-shadow:0 6px 16px rgba(16,32,44,.06)}
+.tcard h3{font-size:15.5px;line-height:1.42;font-weight:600}
+.tcard p{margin-top:6px;font-size:12.5px;line-height:1.6;color:var(--ink2);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tmeta{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:11px;color:var(--ink3)}
+.img{height:150px;border-radius:14px;margin-bottom:10px;
+  background:linear-gradient(135deg,#BFE3DC,#7FB6D8 55%,#5D8FB8);position:relative}
+.img:after{content:"通栏大图 210 高 · Cover";position:absolute;left:10px;bottom:9px;
+  font-size:10px;color:rgba(255,255,255,.9);letter-spacing:.3px}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>贴吧 Lite · 浮光 / Lumen · v2 修正稿</h1>
+  <p>按 15 条反馈重排的六个关键屏。核心变化：顶栏一律无标题，滚动时出现 HDS 渐变模糊；吧页卡片上滑收起、tab 悬浮并吃模糊；关注吧页改窄排 + 查找入口；帖子页去掉返回与三点，操作收进回复条 ⋮。</p>
+  <div class="kv">
+    <span><b>青瓷</b> #0E8C7F / #0A6B63 / #DCF5EF</span>
+    <span><b>底</b> #F3F5F8</span>
+    <span><b>圆角</b> 20 / 24 / 999</span>
+    <span><b>模糊</b> 26 · 渐变 .95→.52@66%→0</span>
+    <span><b>画布</b> 390 × 844</span>
+  </div>
+</div>
+<div class="grid">
+<!-- 1 首页 · 关注吧 -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="glass"></div>
+    <div class="body" style="padding:8px 0 0">
+      <div style="display:flex;align-items:center;gap:12px;padding:0 16px">
+        <div class="avatar" style="width:44px;height:44px;font-size:15px">古</div>
+        <div style="flex:1">
+          <div style="font-size:18px;font-weight:700">下午好，古典星空梦</div>
+          <div style="font-size:11.5px;color:var(--ink3);margin-top:3px">今天想去哪个吧转转？</div>
+        </div>
+        <div style="width:40px;height:40px;border-radius:20px;background:#fff;box-shadow:0 4px 12px rgba(16,32,44,.08);display:flex;align-items:center;justify-content:center;color:var(--accentInk);font-size:15px">✓</div>
+        <div style="width:40px;height:40px;border-radius:20px;background:#fff;box-shadow:0 4px 12px rgba(16,32,44,.08);display:flex;align-items:center;justify-content:center;color:var(--ink2);font-size:15px">✎</div>
+      </div>
+      <div style="margin:14px 16px 0;height:54px;border-radius:27px;background:#fff;box-shadow:0 8px 20px rgba(16,32,44,.08);display:flex;align-items:center;padding:0 16px;gap:10px">
+        <span style="font-size:15px;color:var(--ink3)">⌕</span>
+        <span style="font-size:14px;color:var(--ink3)">搜索贴吧、帖子、用户</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;padding:16px 16px 6px">
+        <div class="avatar" style="width:46px;height:46px;background:linear-gradient(135deg,#F3C7A0,#C98B5F)">谷</div>
+        <div class="avatar" style="width:46px;height:46px;background:linear-gradient(135deg,#9FB7F3,#4A6BC8)">李</div>
+        <div class="avatar" style="width:46px;height:46px;background:linear-gradient(135deg,#8FD0EA,#2E7FA8)">海</div>
+        <div class="avatar" style="width:46px;height:46px;background:linear-gradient(135deg,#F0A6B4,#B8455F)">巴</div>
+        <div style="font-size:12px;color:var(--ink3);margin-left:auto">最近 · 30 个吧 →</div>
+      </div>
+      <div style="padding:14px 16px 0;display:flex;align-items:center">
+        <div class="seg"><span>热帖</span><span>新帖</span><span class="on">关注吧</span></div>
+        <div style="margin-left:auto;height:32px;padding:0 14px;border-radius:16px;background:var(--accentWeak);color:var(--accentInk);font-size:12.5px;font-weight:600;display:flex;align-items:center">我的关注吧 →</div>
+      </div>
+      <div style="display:flex;align-items:baseline;gap:8px;padding:18px 18px 10px">
+        <div style="font-size:17px;font-weight:700">我关注的吧</div>
+        <div style="font-size:12px;color:var(--ink3)">33 个</div>
+        <div style="margin-left:auto;font-size:12px;color:var(--accentInk)">全部分类</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px">
+        <div class="tcard" style="margin:0"><div style="display:flex;align-items:center;gap:10px">
+          <div class="avatar" style="width:38px;height:38px;background:linear-gradient(135deg,#F6C17A,#D07A2C)">山</div>
+          <div><div style="font-size:13.5px;font-weight:600">山东泰山</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 278.6W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">15</div>
+        </div></div>
+        <div class="tcard" style="margin:0"><div style="display:flex;align-items:center;gap:10px">
+          <div class="avatar" style="width:38px;height:38px;background:linear-gradient(135deg,#B9C6F2,#5A4A9E)">巴</div>
+          <div><div style="font-size:13.5px;font-weight:600">巴塞罗那</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 390W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+        <div class="tcard" style="margin:0"><div style="display:flex;align-items:center;gap:10px">
+          <div class="avatar" style="width:38px;height:38px;background:linear-gradient(135deg,#E7C6A6,#8B5E3C)">测</div>
+          <div><div style="font-size:13.5px;font-weight:600">测字</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 5.8W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+        <div class="tcard" style="margin:0"><div style="display:flex;align-items:center;gap:10px">
+          <div class="avatar" style="width:38px;height:38px;background:linear-gradient(135deg,#FFB27A,#E05A2B)">小</div>
+          <div><div style="font-size:13.5px;font-weight:600">小米</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 808.3W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+      </div>
+      <div class="navbar">
+        <div class="on"><em></em>首页</div><div><em></em>发现</div><div><em></em>通知</div><div><em></em>我的</div>
+      </div>
+    </div>
+  </div>
+  <div class="cap"><b>① 首页 · 关注吧</b>关注吧升为一级 tab；上滑后顶部出现渐变模糊带（此图模拟滑到中段）。</div>
+</div>
+
+<!-- 2 发现 · 玻璃头部 -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="glass tall" style="height:104px"></div>
+    <div class="body" style="padding-top:2px">
+      <div style="display:flex;align-items:center;gap:8px;padding:0 14px 0 16px">
+        <div style="flex:1;height:52px;border-radius:26px;background:rgba(255,255,255,.9);display:flex;align-items:center;padding:0 16px;gap:10px">
+          <span style="color:var(--ink3);font-size:15px">⌕</span><span style="font-size:14px;color:var(--ink3)">搜索贴吧、帖子、用户</span>
+        </div>
+        <div style="width:40px;height:40px;border-radius:20px;background:rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;color:var(--ink2)">⋮</div>
+      </div>
+      <div class="tabs" style="margin-top:6px"><span class="on">关注</span><span>推荐</span><span>热门</span><span style="margin-left:auto;font-size:11.5px">⟳ 换一批</span></div>
+      <div style="padding:14px 16px 0">
+        <div style="display:flex;align-items:baseline;margin-bottom:10px"><div style="font-size:17px;font-weight:700">正在热议</div><div style="margin-left:auto;font-size:12px;color:var(--ink3)">更多</div></div>
+        <div style="display:flex;gap:10px;margin-bottom:16px">
+          <div style="width:150px;height:86px;border-radius:16px;background:#DCF5EF;padding:12px"><div style="font-size:13px;font-weight:700;line-height:1.4"># LCK纪录片<br>BLG成大反派</div><div style="font-size:10.5px;color:#4E8578;margin-top:6px">239.2 万帖</div></div>
+          <div style="width:150px;height:86px;border-radius:16px;background:#FDE8E4;padding:12px"><div style="font-size:13px;font-weight:700;line-height:1.4"># DeepSeekV4…</div><div style="font-size:10.5px;color:#A8716A;margin-top:6px">202.3 万帖</div></div>
+        </div>
+        <div style="display:flex;align-items:baseline;margin-bottom:10px"><div style="font-size:17px;font-weight:700">吧友推荐</div><div style="font-size:11.5px;color:var(--ink3);margin-left:8px">按兴趣</div></div>
+        <div class="tcard"><div class="img" style="height:140px"></div><h3>我只是扮演野人而已</h3>
+          <div class="tmeta"><div class="avatar" style="width:22px;height:22px;font-size:9px;background:linear-gradient(135deg,#F6A6A0,#C0392B)">清</div>
+            <span class="pill" style="height:22px;font-size:11px">清风扫落叶</span><span>bieiengwo号</span>
+            <span style="margin-left:auto">309 回复 · 11629 赞</span></div></div>
+        <div class="tcard"><h3>昨天在麻将馆，真是开了眼界。</h3><p>一个女人赢了1600块，说天不早了要回去，下家那个男的突然来一句…</p>
+          <div class="tmeta"><div class="avatar" style="width:22px;height:22px;font-size:9px;background:linear-gradient(135deg,#F7C6E0,#B4558A)">8</div>
+            <span class="pill" style="height:22px;font-size:11px">80后</span><span>一只田翔月亮</span>
+            <span style="margin-left:auto">138 回复 · 552 赞</span></div></div>
+      </div>
+      <div class="navbar"><div><em></em>首页</div><div class="on"><em></em>发现</div><div><em></em>通知</div><div><em></em>我的</div></div>
+    </div>
+  </div>
+  <div class="cap"><b>② 发现 · 玻璃头部</b>搜索行 + 分段 tab 常驻玻璃（渐变 + 26 模糊），内容从下方穿过；下方卡片带通栏大图。</div>
+</div>
+
+<!-- 3 吧页 · 卡片收起 -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="glass" style="height:76px"></div>
+    <div class="body" style="padding-top:0">
+      <div class="tabs" style="margin-top:14px"><span style="color:var(--ink2);font-size:13px">☰</span><span class="on">最新</span><span>精华</span><span>热门</span><span>吧友互助</span></div>
+      <div class="tlist" style="padding-top:14px">
+        <div class="tcard"><div class="img" style="height:210px"></div><h3>这还是扒皮吧吗</h3>
+          <div class="tmeta"><div class="avatar" style="width:22px;height:22px;font-size:9px;background:linear-gradient(135deg,#F3C1A8,#B5623C)">涌</div>
+            <span class="pill" style="height:22px;font-size:11px"><span class="lv" style="margin-right:4px">Lv.14</span>扒皮</span>
+            <span>涌入眼眶</span><span style="margin-left:auto">57 回复 · 60 赞</span></div></div>
+        <div class="tcard"><h3>蛇的七寸在哪里？</h3>
+          <div class="tmeta"><div class="avatar" style="width:22px;height:22px;font-size:9px;background:linear-gradient(135deg,#BFD2F0,#4A6FA5)">月</div>
+            <span class="pill" style="height:22px;font-size:11px"><span class="lv" style="margin-right:4px">Lv.14</span>扒皮</span>
+            <span>月圣木</span><span style="margin-left:auto">0 回复 · 0 赞</span></div></div>
+        <div class="tcard"><h3>明太祖下过几份罪己诏？综合能力排第几？</h3>
+          <div class="tmeta"><div class="avatar" style="width:22px;height:22px;font-size:9px;background:linear-gradient(135deg,#BFD2F0,#4A6FA5)">月</div>
+            <span class="pill" style="height:22px;font-size:11px"><span class="lv" style="margin-right:4px">Lv.14</span>扒皮</span>
+            <span>月圣木</span><span style="margin-left:auto">0 回复 · 0 赞</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="cap"><b>③ 吧页 · 卡片收起</b>上滑后吧名卡片整体收起，只剩悬浮 tab；tab 与状态栏吃同一层模糊，列表从 tab 下方穿过。</div>
+</div>
+
+<!-- 4 关注吧 · 窄排 -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="body" style="padding-top:6px">
+      <div style="display:flex;align-items:center;gap:8px;padding:0 16px 12px">
+        <div style="flex:1;height:40px;border-radius:20px;background:#fff;display:flex;align-items:center;gap:8px;padding:0 14px;box-shadow:0 4px 12px rgba(16,32,44,.06)">
+          <span style="color:var(--ink3)">⌕</span><span style="font-size:13px;color:var(--ink3)">查找贴吧</span>
+        </div>
+        <div style="width:40px;height:40px;border-radius:20px;background:#fff;display:flex;align-items:center;justify-content:center;color:var(--ink2);box-shadow:0 4px 12px rgba(16,32,44,.06)">▦</div>
+      </div>
+      <div style="display:flex;align-items:center;padding:0 18px">
+        <div style="font-size:19px;font-weight:700">关注的吧</div>
+        <div style="margin-left:auto;height:26px;padding:0 12px;border-radius:13px;background:var(--accentWeak);color:var(--accentInk);font-size:12px;font-weight:500;display:flex;align-items:center">分类找吧</div>
+      </div>
+      <div style="font-size:12px;color:var(--ink3);padding:4px 18px 12px">共 33 个吧 · 点按进入吧页</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px">
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#EAD6B8,#8A6A3A)">风</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">风水</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 99W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#F6C17A,#D07A2C)">山</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">山东泰山</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 278.6W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F0A020;color:#fff;font-size:9.5px;font-weight:700">15</div>
+        </div></div>
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#D8D8DC,#6E6E78)">笔</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">笔记本</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 522.9W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#CFE3F6,#3C6FD8)">网</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">网球风云</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 8.9W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#4FA3F7;color:#fff;font-size:9.5px;font-weight:700">9</div>
+        </div></div>
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#E8C9B4,#8B5A3C)">历</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">历史</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 431W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">12</div>
+        </div></div>
+        <div class="tcard" style="margin:0;padding:10px"><div style="display:flex;align-items:center;gap:8px">
+          <div class="avatar" style="width:38px;height:38px;font-size:13px;background:linear-gradient(135deg,#B9C6F2,#5A4A9E)">巴</div>
+          <div style="min-width:0"><div style="font-size:13.5px;font-weight:600">巴塞罗那</div><div style="font-size:10.5px;color:var(--ink3);margin-top:2px">关注 390W</div></div>
+          <div style="margin-left:auto;padding:1px 5px;border-radius:5px;background:#F2B31A;color:#fff;font-size:9.5px;font-weight:700">14</div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+  <div class="cap"><b>④ 关注吧 · 窄排</b>无标题、无返回箭头；左「查找贴吧」、右显示模式切换；双列窄卡 = 头像 + 吧名/关注 + 等级徽章。</div>
+</div>
+
+<!-- 5 帖子页 · 回复条 ⋮ -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="glass"></div>
+    <div class="body">
+      <div style="height:100%;overflow:hidden;padding:10px 0 0">
+        <div style="display:flex;justify-content:center;margin-bottom:10px">
+          <span class="pill" style="height:34px;padding:0 16px;border-radius:17px;font-size:16px;font-weight:600"><span class="lv" style="margin-right:5px">Lv.14</span>扒皮</span>
+        </div>
+        <div class="tcard" style="margin:0 16px 10px;padding:16px">
+          <div style="font-size:19px;font-weight:700;line-height:1.4">求指点迷津！找了好几个先生，整的好焦虑</div>
+          <div class="tmeta" style="margin-top:10px"><div class="avatar" style="width:30px;height:30px;font-size:11px;background:linear-gradient(135deg,#F3C1A8,#B5623C)">没</div>
+            <span style="font-size:12.5px;color:var(--ink)">没毒的土豆芽</span><span class="lv">Lv.4</span><span style="margin-left:auto">12-03 09:15 · 1F · 河北</span></div>
+        </div>
+        <div style="padding:0 16px;display:flex;align-items:center;gap:8px;height:34px">
+          <span class="pill" style="height:26px;font-size:11.5px">38 回复</span>
+          <span class="pill" style="height:26px;font-size:11.5px;background:#fff;color:var(--ink2)">只看楼主</span>
+          <span class="pill" style="height:26px;font-size:11.5px;background:#fff;color:var(--ink2)">正序</span>
+          <span class="pill" style="height:26px;font-size:11.5px;background:#fff;color:var(--ink3)">倒序</span>
+        </div>
+        <div class="tcard" style="margin:10px 16px 0;padding:14px">
+          <div class="tmeta" style="margin-top:0"><div class="avatar" style="width:30px;height:30px;font-size:11px;background:linear-gradient(135deg,#F3C1A8,#B5623C)">没</div>
+            <span style="font-size:12.5px;color:var(--ink)">没毒的土豆芽</span><span class="lv">2F</span>
+            <span style="font-size:10px;color:var(--coral);background:#FDE7E4;padding:1px 4px;border-radius:4px">楼主</span>
+            <span class="lv">Lv.4</span><span style="margin-left:auto">12-03 09:15</span></div>
+          <div style="font-size:15px;line-height:1.65;margin-top:8px">我造了什么孽啊，命运非要这么捉弄我</div>
+          <div class="tmeta"><span>回复</span><span style="margin-left:auto">♡ 1</span></div>
+        </div>
+      </div>
+      <div style="position:absolute;left:0;right:0;bottom:0;height:96px;
+        background:linear-gradient(to top,rgba(243,245,248,1) 38%,rgba(243,245,248,0))"></div>
+      <div style="position:absolute;left:44px;right:44px;bottom:14px;height:54px;border-radius:27px;
+        background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px);
+        box-shadow:0 12px 28px rgba(16,32,44,.16);display:flex;align-items:center;padding:0 6px 0 10px;gap:1px">
+        <div class="avatar" style="width:34px;height:34px;font-size:12px">古</div>
+        <div style="flex:1;font-size:13px;color:var(--ink3);padding-left:9px">说点什么...</div>
+        <div style="width:28px;text-align:center;color:var(--ink2);font-size:17px">⋮</div>
+        <div style="width:28px;text-align:center;color:var(--ink2);font-size:17px">▢</div>
+        <div style="width:28px;text-align:center;color:var(--ink2);font-size:17px">☺</div>
+        <div style="width:36px;height:36px;border-radius:18px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;margin-left:6px">➤</div>
+      </div>
+    </div>
+  </div>
+  <div class="cap"><b>⑤ 帖子页</b>无返回键/三点；举报·沉浸·跳页收进回复条 ⋮；回复条左右留 44，不通栏；顶部滚动出模糊。</div>
+</div>
+
+<!-- 6 我的 · 去重 -->
+<div class="device">
+  <div class="screen">
+    <div class="sb"><span>14:20</span><span class="r"><i></i><i style="width:9px"></i><i style="width:18px"></i></span></div>
+    <div class="glass"></div>
+    <div class="body" style="padding-top:8px">
+      <div style="margin:0 16px;border-radius:24px;padding:18px;color:#fff;
+        background:linear-gradient(135deg,#12A090,#0A6B63)">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="avatar" style="width:60px;height:60px;font-size:20px;background:rgba(255,255,255,.22)">古</div>
+          <div style="flex:1"><div style="font-size:19px;font-weight:700">古典星空梦</div>
+            <div style="font-size:11px;opacity:.78;margin-top:4px">贴吧 ID 183290386</div></div>
+          <div style="height:28px;padding:0 12px;border-radius:14px;background:rgba(255,255,255,.18);border:.5px solid rgba(255,255,255,.28);font-size:11px;display:flex;align-items:center">编辑</div>
+        </div>
+        <div style="display:flex;margin-top:18px">
+          <div style="flex:1"><span style="font-size:24px;font-weight:700">33</span><span style="font-size:12px;opacity:.72;margin-left:5px">关注</span></div>
+          <div style="flex:1"><span style="font-size:24px;font-weight:700">814</span><span style="font-size:12px;opacity:.72;margin-left:5px">粉丝</span></div>
+          <div style="flex:1"><span style="font-size:24px;font-weight:700">841</span><span style="font-size:12px;opacity:.72;margin-left:5px">帖子</span></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin:12px 16px 0">
+        <div class="tcard" style="flex:1;padding:12px"><div style="width:32px;height:32px;border-radius:10px;background:var(--accentWeak);display:flex;align-items:center;justify-content:center;color:var(--accentInk)">★</div>
+          <div style="font-size:26px;font-weight:700;margin-top:10px">38</div><div style="font-size:12px;color:var(--ink3)">我的收藏</div></div>
+        <div class="tcard" style="flex:1;padding:12px"><div style="width:32px;height:32px;border-radius:10px;background:#E4ECFB;display:flex;align-items:center;justify-content:center;color:#3C6FD8">◷</div>
+          <div style="font-size:26px;font-weight:700;margin-top:10px">500</div><div style="font-size:12px;color:var(--ink3)">浏览历史</div></div>
+      </div>
+      <div class="tcard" style="margin:14px 16px 0;padding:0 14px">
+        <div style="display:flex;align-items:center;height:56px;gap:12px"><div style="width:30px;height:30px;border-radius:9px;background:#EEF1F5;display:flex;align-items:center;justify-content:center">◐</div><div style="font-size:15px;flex:1">深色模式</div><div style="height:30px;padding:0 12px;border-radius:15px;background:#fff;font-size:12.5px;color:var(--accentInk);display:flex;align-items:center">浅色模式 ▾</div></div>
+        <div style="height:.5px;background:var(--line);margin-left:42px"></div>
+        <div style="display:flex;align-items:center;height:56px;gap:12px"><div style="width:30px;height:30px;border-radius:9px;background:#E4ECFB;display:flex;align-items:center;justify-content:center">⚙</div><div style="font-size:15px;flex:1">设置</div><div style="color:var(--ink3)">›</div></div>
+      </div>
+      <div style="font-size:12.5px;color:var(--ink3);padding:18px 18px 8px">更多</div>
+      <div class="tcard" style="margin:0 16px;padding:0 14px">
+        <div style="display:flex;align-items:center;height:56px;gap:12px"><div style="width:30px;height:30px;border-radius:9px;background:#E4ECFB;display:flex;align-items:center;justify-content:center">✎</div><div style="font-size:15px;flex:1">主题</div><div style="color:var(--ink3)">›</div></div>
+        <div style="height:.5px;background:var(--line);margin-left:42px"></div>
+        <div style="display:flex;align-items:center;height:56px;gap:12px"><div style="width:30px;height:30px;border-radius:9px;background:#FBF0DD;display:flex;align-items:center;justify-content:center">?</div><div style="font-size:15px;flex:1">客服</div><div style="color:var(--ink3)">›</div></div>
+        <div style="height:.5px;background:var(--line);margin-left:42px"></div>
+        <div style="display:flex;align-items:center;height:56px;gap:12px"><div style="width:30px;height:30px;border-radius:9px;background:#EEF1F5;display:flex;align-items:center;justify-content:center">i</div><div style="font-size:15px;flex:1">关于</div><div style="color:var(--ink3)">›</div></div>
+      </div>
+      <div class="navbar"><div><em></em>首页</div><div><em></em>发现</div><div><em></em>通知</div><div class="on"><em></em>我的</div></div>
+    </div>
+  </div>
+  <div class="cap"><b>⑥ 我的 · 去重</b>删除「我的帖子 / 我的关注」两行；保留身份卡 → 收藏/历史双卡 → 深色模式/设置 → 主题/客服/关于。</div>
+</div>
+</div>
+</body>
+</html>

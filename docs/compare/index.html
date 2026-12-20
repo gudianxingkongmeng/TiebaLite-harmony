@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TiebaLite B · 设计 vs 实现</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 28px; background: #eef1f5; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #111418; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: #5a626e; font-size: 13px; margin: 0 0 22px; line-height: 1.7; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 28px; background: #fff; border-radius: 18px; padding: 16px; box-shadow: 0 8px 24px rgba(20,34,52,.08); }
+  .col { min-width: 0; }
+  .label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; margin-bottom: 10px; }
+  .tag { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }
+  .design .tag { background: #dcf5ef; color: #0b7a6f; }
+  .impl .tag { background: #e4ecfb; color: #3c6fd8; }
+  img { display: block; width: 100%; height: 720px; object-fit: contain; background: #f3f5f8; border-radius: 12px; }
+  .note { font-size: 12px; color: #77808e; margin-top: 8px; line-height: 1.6; }
+  @media (max-width: 900px) { .row { grid-template-columns: 1fr; } img { height: 560px; } }
+</style>
+</head>
+<body>
+  <h1>TiebaLite B「浮光」· 设计稿 vs 模拟器实现</h1>
+  <p class="sub">左侧是 huashu 的 B 方向设计稿，右侧是 04 工程在 API 24 模拟器（1320×2856）上的实际截图。当前是第一批：四个主 Tab 已落地。</p>
+
+  <div class="row">
+    <div class="col design"><div class="label"><span class="tag">设计稿</span>首页</div><img src="home-design.png" alt="首页设计稿"></div>
+    <div class="col impl"><div class="label"><span class="tag">实现</span>首页</div><img src="home-impl.png" alt="首页实现"><div class="note">HDS 顶栏「贴吧 + 写帖」、唯一胶囊搜索、最近吧圆环、单条今日热帖、关注吧新帖紧凑行。热帖图暂未取到，当前为青瓷渐变底。</div></div>
+  </div>
+
+  <div class="row">
+    <div class="col design"><div class="label"><span class="tag">设计稿</span>发现</div><img src="explore-design.png" alt="发现设计稿"></div>
+    <div class="col impl"><div class="label"><span class="tag">实现</span>发现</div><img src="explore-impl.png" alt="发现实现"><div class="note">HDS 顶栏「发现 + 更多」、唯一搜索、关注/推荐/热门、正在热议、全量热帖大卡。</div></div>
+  </div>
+
+  <div class="row">
+    <div class="col design"><div class="label"><span class="tag">设计稿</span>通知</div><img src="notifications-design.png" alt="通知设计稿"></div>
+    <div class="col impl"><div class="label"><span class="tag">实现</span>通知</div><img src="notifications-impl.png" alt="通知实现"><div class="note">回复/@我/赞、B 玻璃空态、去发现按钮；测试号暂无通知数据。</div></div>
+  </div>
+
+  <div class="row">
+    <div class="col design"><div class="label"><span class="tag">设计稿</span>我的</div><img src="me-design.png" alt="我的设计稿"></div>
+    <div class="col impl"><div class="label"><span class="tag">实现</span>我的</div><img src="me-impl.png" alt="我的实现"><div class="note">青瓷渐变资料卡、关注/粉丝/帖子统计、收藏/历史两卡、彩色图标菜单；统计数字接口未返回时显示「—」。</div></div>
+  </div>
+</body>
+</html>

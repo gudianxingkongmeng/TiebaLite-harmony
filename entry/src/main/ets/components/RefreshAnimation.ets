@@ -1,9 +1,10 @@
-import GearCycle from './GearCycle';
 import HarmonyRing from './HarmonyRing';
 
+/**
+ * 统一的官方圆环加载样式（原「齿轮 / 圆环」两套已合并为圆环）。
+ */
 @Component
 export default struct RefreshAnimation {
-  @StorageLink('refreshStyle') refreshStyle: number = 0;
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @StorageLink('fontScale') fontScale: number = 1.0;
   @Prop refreshing: boolean = false;
@@ -15,21 +16,12 @@ export default struct RefreshAnimation {
   build() {
     if (this.refreshing) {
       Row() {
-        if (this.refreshStyle === 1) {
-          HarmonyRing({
-            gearSize: this.gearSize,
-            color: this.color,
-            containerColor: this.containerColor,
-            refreshing: true
-          })
-        } else {
-          GearCycle({
-            gearSize: this.gearSize,
-            color: this.color,
-            containerColor: this.containerColor,
-            refreshing: true
-          })
-        }
+        HarmonyRing({
+          gearSize: this.gearSize,
+          color: this.color,
+          containerColor: this.containerColor,
+          refreshing: true
+        })
         if (this.text.length > 0) {
           Text(this.text)
             .fontFamily(this.appFontFamily)

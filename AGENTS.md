@@ -226,3 +226,61 @@ Then `run_pack.bat` bundles the unsigned HAP.
 
 ### Build Status
 `CompileArkTS` passes with 0 errors. Unsigned HAP at `entry/build/default/outputs/default/entry-default-unsigned.hap`.
+
+### 楼中楼「第4条只显示 [图片]」排查结论（2026-12-19）
+- **结论：这条子回复服务端本来就没有图片**。帖 9985039526 的 2F 楼中楼第 5 条（UI 顺序 2-5，pid `154007053760`，作者 tAZeW4SF3）content 原文：
+  `[{"type":0,"text":"救命啊，这也太逗了 [图片]"}]`
+  `[图片]` 是用户自己打的字，不是被吞掉的图片节点。
+- **验证方式**（均已实测，全部一致返回上面的纯文本）：
+  - `/c/f/pb/floor`（c.tieba.baidu.com）`_client_version` = 8.0.8.0 / 7.2.0.0 / 9.7.8.0 / 10.3.8.0 / 11.10.8.6 / 12.35.1.0 / 12.52.1.0 / 12.60.1.0 / 13.5.1.0
+  - 带 BDUSS/STOKEN 登录态、`is_comm_reverse=1`、`tab_id=1`、`sort_type=1`、`spid`、`pid=<子回复pid>` 均相同
+  - 官方 protobuf `/c/f/pb/floor?cmd=302002&format=protobuf`（multipart + PbFloorRequest）解出来的 `SubPostList.content` 也只有 `{type:0,text:...}`
+  - PC 网页楼中楼接口 `/p/comment?tid=...&pid=...` 的 `<span class="lzl_content_main">` 里同样是纯文本，没有 `<img>`
+- 顺带扫了 2F/3F/6F…27F 共 150+ 条楼中楼，除了 `type=2` 的表情（`text:"image_emoticon25", c:"滑稽"`）没有任何 `type=1/3/20` 图片节点 → 这个帖子楼中楼本身没有图片
+- **真实图片节点字段**（从主楼图片抓包确认，用于对齐解析）：`{"type":3,"pic_id":...,"origin_src":...,"big_cdn_src":...,"cdn_src":...,"cdn_src_active":...,"bsize":"560,1226"}`
+- **改动**（`SubPostsPage.ets`）：
+  - `resolveSubImageUrl()` 补齐 `big_cdn_src/bigCdnSrc`、`cdn_src_active/cdnSrcActive`、`thumb`，type=3 优先 `origin_src → bsrc → big_cdn_src`，并支持字段里直接是 `<img src="...">` 片段
+  - 新增 `isEmoticonUrl()`，`getSubImageUrls()` 里过滤 HTML 抓出来的表情/昵称图标（以前 `image_emoticon` 会被塞进图片网格）
+  - 修 `loadSubPosts()` 调试日志：`JSON.stringify(sp.media).slice()` 在 `media` 为空时 `.slice` 对 `undefined` 抛错，整段 for 循环被吞，只打印第一条 → 改成 `String(JSON.stringify(...) || '')`，现在能看到每条 `sub[i] id/c/urls/first`
+- 图片链路本身已验证可���：临时给这条塞一个真实图片 URL 后图片网格正常出现且可点开大图查看页，验证后已移除（构建产物为移除后的版本）。
+
+### 楼中楼子回复图片：按 Android 源码重对齐 + 实测结论（2026-12-19 续）
+- **Android 侧唯一权威链路**（`02-TiebaLite-main`，4.0.0 Beta 5.1）：
+  - `app/src/main/protos/PbFloor/PbFloorResponseData.proto:18` → `repeated SubPostList subpost_list = 4`
+  - `app/src/main/protos/SubPostList.proto:12-25` → 只有 `content = 2 (repeated PbContent)`，**没有 mediaList**
+  - `app/src/main/protos/PbContent.proto:9-36` → type=1, text=2, link=3, src=4, bsize=5, cdnSrc=8, bigCdnSrc=9, originSrc=25
+  - `PbPageRepository.kt:169-179`（pbFloor）→ `:247-262`（SubPostList.mapToUiModel）→ `:259-260`（abstract=false 时 `content = contentRenders`）
+  - `Extensions.kt:157-264` `buildRenders()`：`case 3`（198-208，PicContentRender：picUrl=getPicUrl、originUrl=originSrc、dimensions=bsize）、`case 20`（249-259，只用 src）
+  - `Extensions.kt:96-103` `PbContent.getPicUrl()`：`ImageUtil.getThumbnail(originUrl = bigCdnSrc, smallPicUrl = cdnSrc)`
+  - `SubPostsPage.kt:354-372 / 509-516`：`item.content!!.fastForEach { it.Render() }`
+  - `ThreadContent.kt:756-795`：帖子页楼中楼预览只用 `abstractContent`（**本来就不出图**，与 SubPostsPage 区分）
+- **结论**：Android 不是从 `mediaList` 取图，只认 `PbContent.type == 3 / 20`；「4.5.7 修楼中楼图片」对应的就是 SubPostsPage 走完整 `content`（abstract=false）而不是摘要。
+- **鸿蒙侧改动**（`entry/src/main/ets/pages/subposts/SubPostsPage.ets`）：
+  - `resolveSubImageUrl()` 只处理 type 3 / 20；type 3 顺序改为 `big_cdn_src → cdn_src → cdn_src_active → origin_src`（对齐 Android 的显示 URL），type 20 以 `src` 优先；其余类型一律返回空（不再把链接/语音/表情当图）
+  - `isSubImageItem()` 收敛为 type 3 / 20（原来是 1/2/3/6/7/9/10/11/12/13 全收）
+  - `getSubImageUrls()` 删除 `sub.media` 兜底（Android 无此字段），保留 HTML `<img>` 兜底
+  - `buildSubContent()` 文本映射对齐 Android plainText：type1 → `[link]`、type3/20 → `[图片]`、type5 → `[视频]`、type10 → `[语音]`
+  - 正文渲染：type1 渲染链接文字（不再出现假的 `[图片]`）；type3/20 未取到 URL 才显示 `[图片]`
+  - `parentBodyContent()`：PbContentRender 已经渲染 type3/20 图片，只有 content 是 HTML 字符串时才用 ThreadImageGrid 兜底（原来父楼图片会重复两遍）
+  - 诊断日志改为只打印真正解析出图片的子回复（`TiebaLite: subImageSubs=N/M`）
+- **实测（帖 9985039526 2F，pid 152553249977）**：5 条楼中楼，`subImageSubs=0/5`；2-4（pid 153855161439）content 只有文字，2-5 的 `[图片]` 是用户手打文字。JSON(8.0.8.0/12.52.1.0/13.5.1.0) 与 `cmd=302002` 真 protobuf 两路一致 → 服务端无图，Android 同样不会出图。
+- **渲染链路自证**：临时注入真实 type=3 节点后 2-4 正常出图（可点开大图），验证后已删除并重建；详见 `docs/subposts-lzl-images-evidence.md` 与 `docs/screenshots/subposts-lzl-images/`。
+
+### 楼中楼图片真正根因：pb/floor 的 `_client_version` 必须是 22.x（2026-12-20 更正）
+
+- 上一节的结论（「服务端没图」）是**错的**：同一帖 2F 的 2-5（pid `154007053760`）确实带图。
+- 根因在请求参数，不在渲染：
+  - `cmd=302002` + `_client_version=22.10.1.0` + **sign** → 2-5 content 返回
+    `[{type:0,"救命啊，这也太逗了 "},{type:3, origin_src/big_cdn_src/cdn_src/cdn_src_active/bsize/width/height/is_long_pic}]`
+  - 同参数换成 `_client_version=12.52.1.0`（或 mini 8.0.8.0、旧 JSON `/c/f/pb/floor`）→ 服务端把图片降级成正文文字
+    `[{type:0,"救命啊，这也太逗了 [图片]"}]`，客户端只能看到 `[图片]` 字面文本
+  - 缺 `sign`（`md5(按 key 排序的 "k=v" 拼接 + "tiebaclient!!!"）`）→ `error_code=110001` 空壳
+- **改动**（`core/api/impl/MixedTiebaApiImpl.ts`）：
+  - `pbFloor()` 改为**先打** 4.5.4/Android 同款签名请求：
+    `POST tiebac.baidu.com/c/f/pb/floor`，`cmd=302002, kz, pid, forum_id, pn, spid, _client_version=22.10.1.0`
+  - 原 mini 8.0.8.0 → official JSON 链路整体挪到 `pbFloorJson()` 作回退；`hasFloorPayload()` 增加 `subpost_list`
+- **改动**（`pages/subposts/SubPostsPage.ets`）：`resolveSubImageUrl()` 的 type3/20 候选字段末尾补 `c` / `text`
+  （对齐 4.5.4 `PbContentRender.getImgSrc`，`normalizeSubImageUrl` 会过滤非 URL 文本）
+- **实测**：模拟器 127.0.0.1:5555，日志 `TiebaLite: subImageSubs=1/5`，2-5 显示「救命啊，这也太逗了」+ 长截图，无 `[图片]`；
+  截图 `docs/screenshots/subposts-lzl-images/2F-2-5-image-fixed.jpeg`
+- 复现命令（免登录，需要 sign）：见 `docs/subposts-lzl-images-evidence.md` 的表格。

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>C · 朱墨帖 — 贴吧 Lite</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1A1713;--ink2:#5E564A;--ink3:#7E7465;--line:#C9BCA6;--red:#A8342A;--bg:#F4EFE4}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;padding:54px 56px 70px;
+  background-image:radial-gradient(50% 30% at 20% 0%,rgba(255,252,243,.9),transparent 70%),radial-gradient(40% 24% at 90% 0%,rgba(222,205,178,.4),transparent 70%)}
+a{color:inherit;text-decoration:none}
+.top{display:flex;align-items:flex-start;gap:34px;border-bottom:3px double var(--line);padding-bottom:34px}
+.code{font-family:"Noto Serif SC",serif;font-size:132px;line-height:.82;font-weight:700;letter-spacing:-.07em;color:var(--red);margin-top:6px}
+.headline{flex:1}
+.kicker{font-size:11px;letter-spacing:.2em;color:var(--ink3);margin-bottom:12px}
+h1{font-family:"Noto Serif SC","SimSun",serif;font-size:66px;line-height:1.08;letter-spacing:.02em;margin:0 0 14px;font-weight:700}
+.thesis{font-family:"Noto Serif SC",serif;font-size:16px;line-height:1.95;color:var(--ink2);max-width:660px;margin:0}
+.meta{display:flex;gap:26px;margin-top:18px;font-size:12px;color:var(--ink3)}
+.meta b{display:block;color:var(--ink);font-weight:600;font-size:12.5px;margin-bottom:3px}
+.specs{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:24px 0 30px}
+.spec{background:var(--bg);padding:16px 18px;min-height:74px}
+.spec dt{font-size:10px;letter-spacing:.14em;color:var(--ink3);margin-bottom:6px;font-family:"Noto Serif SC",serif}
+.spec dd{margin:0;font-size:12px;line-height:1.7;color:var(--ink2);font-family:"Noto Serif SC",serif}
+.hero{display:grid;grid-template-columns:360px 360px 1fr;gap:26px;align-items:start}
+.phone{width:360px;height:800px;border-radius:10px;overflow:hidden;background:#FBF7EE;box-shadow:0 18px 40px rgba(70,50,30,.18);border:1px solid var(--line)}
+.phone iframe{width:360px;height:800px;border:0}
+.cap{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin:8px 2px 0;font-family:"Noto Serif SC",serif}
+.notes{padding:10px 0 0 8px}
+.notes h2{font-size:11px;letter-spacing:.14em;color:var(--ink3);font-weight:500;margin:0 0 16px;font-family:"Noto Serif SC",serif}
+.notes h3{font-family:"Noto Serif SC",serif;font-size:15px;margin:0 0 5px;letter-spacing:.03em}
+.notes p{font-size:12px;line-height:1.9;color:var(--ink2);margin:0 0 15px;font-family:"Noto Serif SC",serif}
+.notes .rule{height:3px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:17px 0}
+.notes .tag{display:inline-flex;font-size:10px;color:var(--red);border:1px solid var(--red);padding:2px 6px;margin:3px 5px 0 0;font-family:"Noto Serif SC",serif}
+.sec{margin-top:42px}
+.sechd{display:flex;align-items:baseline;gap:14px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.sechd h2{font-family:"Noto Serif SC",serif;font-size:22px;margin:0;letter-spacing:.04em}
+.sechd span{font-size:11px;color:var(--ink3);font-family:"Noto Serif SC",serif}
+.grid{display:grid;grid-template-columns:repeat(3,300px);gap:24px}
+.frame{width:300px;height:667px;border-radius:6px;overflow:hidden;background:#FBF7EE;box-shadow:0 12px 30px rgba(70,50,30,.14);border:1px solid var(--line)}
+.frame iframe{width:360px;height:800px;border:0;transform:scale(.833333);transform-origin:0 0}
+.darkstrip{display:grid;grid-template-columns:repeat(3,300px);gap:24px;margin-top:14px}
+.links{display:flex;gap:16px;margin-top:34px;border-top:3px double var(--line);padding-top:22px}
+.linkcard{flex:1;border:1px solid var(--line);padding:15px 17px;background:rgba(251,247,238,.6)}
+.linkcard b{display:block;font-family:"Noto Serif SC",serif;font-size:13px;margin-bottom:5px;letter-spacing:.04em}
+.linkcard span{font-size:11px;color:var(--ink3);line-height:1.7;font-family:"Noto Serif SC",serif}
+.foot{margin-top:30px;font-size:10px;color:var(--ink3);display:flex;justify-content:space-between;font-family:"Noto Serif SC",serif}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="code">C</div>
+  <div class="headline">
+    <div class="kicker">DIRECTION C · VERMILION LEAF</div>
+    <h1>朱墨帖</h1>
+    <p class="thesis">贴吧是中文互联网的「帖」文化：一帖一世界。用纸、墨、朱三色，把吧与帖做成可读、可收藏的帖页。不是复古道具，而是给长帖一个体面的版面——宋体承担标题，朱色只标位置与动作。</p>
+    <div class="meta">
+      <div><b>定位</b>东方报刊 / 品牌感</div>
+      <div><b>适用</b>首页 · 帖子 · 楼中楼 · 设置目录 · 收藏/历史</div>
+      <div><b>form 来自内容</b>「帖」本身：标题、楼层、朱印与版心</div>
+    </div>
+  </div>
+</div>
+<dl class="specs">
+  <div class="spec"><dt>MATERIAL 材质</dt><dd>暖纸底 + 宋体；只保留 HDS 系统模糊，把玻璃染成纸色，不加阴影堆叠。</dd></div>
+  <div class="spec"><dt>COLOR 色彩</dt><dd>纸 #F4EFE4 · 墨 #1A1713 · 朱 #A8342A；深色是墨黑 #141210 与夜读纸色。</dd></div>
+  <div class="spec"><dt>TYPE 字体</dt><dd>Noto Serif SC 标题/正文，Noto Sans SC 元信息；标题 22–24，正文 14.5/1.95。</dd></div>
+  <div class="spec"><dt>SHAPE 形状</dt><dd>2–4px 直角、双线分隔、朱印方章；不用胶囊与彩色图标。</dd></div>
+</dl>
+<div class="hero">
+  <div><div class="phone"><iframe src="screen.html?s=home&t=light"></iframe></div><div class="cap"><span>首页 · 浅色</span><span>home / light</span></div></div>
+  <div><div class="phone"><iframe src="screen.html?s=home&t=dark"></iframe></div><div class="cap"><span>首页 · 深色</span><span>home / dark</span></div></div>
+  <div class="notes">
+    <h2>WHY THIS / 为什么是它</h2>
+    <h3>今日帖选是一篇「帖」，不是一张卡</h3>
+    <p>大宋体标题、双线、图注、朱印的「热」，把一天里最值得读的帖子当成一篇小文章来排；其余新帖退成目录式条目。</p>
+    <div class="rule"></div>
+    <h3>楼层从右边挪到左边，变成版心的页码</h3>
+    <p>帖子详情与楼中楼把 1F / 3-1 放进左侧窄栏，正文从同一基线开始；回复的引用用朱色竖线，不再用气泡。</p>
+    <div class="rule"></div>
+    <h3>和 HDS 的关系</h3>
+    <p>顶栏 56 + 32 模糊区只染纸色，标题用宋体；内容从 88 + safeTop 开始；悬浮胶囊仍按 56vp、16vp 边距，只把玻璃调成纸色。<span class="tag">88+safeTop</span><span class="tag">纸色玻璃</span></p>
+    <div class="rule"></div>
+    <p style="color:var(--ink3)">借的机制：吕敬人书籍设计的「版心呼吸 + 朱印只标一处」；不借线装书道具、做旧纸纹和竖排正文。</p>
+  </div>
+</div>
+<div class="sec">
+  <div class="sechd"><h2>其余主屏</h2><span>同一套版心，换成阅读、书写与目录</span></div>
+  <div class="grid">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=light"></iframe></div><div class="cap"><span>帖子详情</span><span>detail</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=light"></iframe></div><div class="cap"><span>楼中楼</span><span>subposts</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=newthread&t=light"></iframe></div><div class="cap"><span>发帖</span><span>newthread</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=favorites&t=light"></iframe></div><div class="cap"><span>收藏 · 管理态</span><span>library / favorites</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=history&t=light"></iframe></div><div class="cap"><span>历史</span><span>library / history</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=light"></iframe></div><div class="cap"><span>设置 · 目录</span><span>settings</span></div></div>
+  </div>
+</div>
+<div class="sec">
+  <div class="sechd"><h2>我的 · 内容库入口</h2><span>收藏与历史在个人页的落点</span></div>
+  <div style="display:flex;gap:28px;align-items:flex-start">
+    <div><div class="frame"><iframe src="screen.html?s=me&t=light"></iframe></div><div class="cap"><span>我的</span><span>me</span></div></div>
+    <div style="max-width:620px;padding-top:6px">
+      <h3 style="font-family:'Noto Serif SC',serif;font-size:16px;margin:0 0 8px">名帖下面，两方内容印</h3>
+      <p style="font-family:'Noto Serif SC',serif;font-size:12px;line-height:1.9;color:var(--ink2);margin:0 0 14px">收藏（24）与历史（128）做成两方「藏 / 史」方印卡，直接通到同一套书目式列表；统计数字与入口用同一套等宽字，读起来像一页目录。</p>
+      <p style="font-family:'Noto Serif SC',serif;font-size:12px;line-height:1.9;color:var(--ink3);margin:0">收藏是管理态复选 + 收藏夹函套，历史是日期章 + 清空；入口不改内容库的语言。</p>
+    </div>
+  </div>
+</div>
+
+<div class="sec">
+  <div class="sechd"><h2>深色抽样</h2><span>夜读纸：墨底、暖字、朱色略提亮</span></div>
+  <div class="darkstrip">
+    <div><div class="frame"><iframe src="screen.html?s=detail&t=dark"></iframe></div><div class="cap"><span>帖子详情</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=subposts&t=dark"></iframe></div><div class="cap"><span>楼中楼</span><span>dark</span></div></div>
+    <div><div class="frame"><iframe src="screen.html?s=settings&t=dark"></iframe></div><div class="cap"><span>设置</span><span>dark</span></div></div>
+  </div>
+</div>
+<div class="links">
+  <a class="linkcard" href="family.html"><b>设置页族 · 10 屏 →</b><span>「一 / 二 / 三 / 四」朱印分章，无图标目录；含深色抽样。</span></a>
+  <a class="linkcard" href="states.html"><b>状态语言 · 4 屏 →</b><span>空、错、未登录都是「一页纸」，纸色骨架与朱印。</span></a>
+  <a class="linkcard" href="shots/home-light.png"><b>单屏原图 →</b><span>全部 720×1600 截图在 shots/，可直接进 Figma 对照。</span></a>
+</div>
+<div class="foot"><span>C / VERMILION LEAF · TiebaLite 04</span><span>2026-12 · 初稿，待选方向</span></div>
+</body>
+</html>
