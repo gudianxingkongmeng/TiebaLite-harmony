@@ -27,6 +27,7 @@ import BlockRepository from '../../../core/repository/BlockRepository';
 import PreferencesManager from '../../../core/storage/PreferencesManager';
 import { Dict } from '../../../core/types/Dict';
 import { GripDetector } from '../../../core/utils/GripDetector';
+import { updateNavBarAutoHide, resetNavBarAutoHide } from '../../../core/utils/NavBarAutoHide';
 import { FabPositionManager, FabOffset } from '../../../core/utils/FabPositionManager';
 import { getStr, getNum, getStrObj, followedForumLevel, darkenColor, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, onPrimaryContainer, glassTintSurface, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBackdropBlur, glassSearchSurface } from '../../../core/utils/DataHelper';
 
@@ -417,6 +418,8 @@ export default struct ExplorePage {
     this.tabsVisible = true;
     this._tabScrollAcc[index] = 0;
     this.lastScrollYByTab[index] = this.scrollers[index].currentOffset().yOffset;
+    // 切 tab 强制恢复悬浮底栏
+    resetNavBarAutoHide();
     if (index === 0 && this.followingThreads.length === 0) {
       this.followingPage = 1;
       this.followingHasMore = true;
@@ -733,6 +736,8 @@ export default struct ExplorePage {
     if (wantBlur !== this.navBlurOn) { this.navBlurOn = wantBlur; }
     // tab 行随滚动显隐：上滑收起、下拉 / 回顶展开（与首页问候区、帖子页胶囊同一套规则）
     this.onTabRowScroll(y, delta, scrollIdx);
+    // 上滑收起悬浮底栏，下拉 / 回顶再放回来
+    updateNavBarAutoHide(delta, y);
     if (delta > 5) {
       if (this.fabVisible) {
         animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => {

@@ -16,11 +16,11 @@ import {
 } from '../../components/lumen/LumenSettingsKit';
 
 // 版本号统一取自 AppScope/app.json5 生成的 BuildProfile，避免和安装包里的实际版本脱节
-const APP_VERSION = '4.6.0';
-const APP_VERSION_CODE = '390990';
+const APP_VERSION = '4.6.1';
+const APP_VERSION_CODE = '390991';
 // 构建日期：记录打包发布的那一天，是常量而非运行时的当前日期。
 // 之前用 new Date() 导致每次打开关于页显示的都是"今天"。
-const APP_BUILD_DATE = '2026-12-20';
+const APP_BUILD_DATE = '2026-12-21';
 const GITHUB_URL = 'https://github.com/gudianxingkongmeng/TiebaLite-harmony';
 
 @Entry

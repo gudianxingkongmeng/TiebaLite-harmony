@@ -2,6 +2,7 @@ import { HdsNavDestination } from '@kit.UIDesignKit';
 import { hdsTitleBarStyle } from '../../../core/theme/HdsTheme';
 import { LumenType, lumenType } from '../../../core/theme/LumenType';
 import { TopInsetHelper } from '../../../core/utils/TopInsetHelper';
+import { updateNavBarAutoHide } from '../../../core/utils/NavBarAutoHide';
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
 import window from '@ohos.window';
@@ -54,6 +55,9 @@ export default struct UserTabPage {
   private darkModeOptions: string[] = ['跟随系统', '浅色模式', '深色模式'];
   private accountManager: AccountManager = AccountManager.getInstance();
   private profileRepo: UserProfileRepository = UserProfileRepository.getInstance();
+  private userScroller: Scroller = new Scroller();
+  /** 悬浮底栏显隐用的上一帧滚动位置 */
+  private lastNavScrollY: number = 0;
 
   onColorChanged(): void {
     this.bgColor = this.isDark ? '#070809' : '#F3F5F8';
@@ -445,7 +449,7 @@ export default struct UserTabPage {
         .backgroundColor(this.pal().bg)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
-      Scroll() {
+      Scroll(this.userScroller) {
         Column() {
           Blank().height(this.topInset + 56)
 
@@ -498,6 +502,12 @@ export default struct UserTabPage {
       .edgeEffect(EdgeEffect.Spring)
       .backgroundColor(this.pal().bg)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .onScroll((xOffset: number, yOffset: number) => {
+        // 上滑收起悬浮底栏，下拉 / 回顶再放回来（与首页、发现、通知同一套规则）
+        const y: number = this.userScroller.currentOffset().yOffset;
+        updateNavBarAutoHide(y - this.lastNavScrollY, y);
+        this.lastNavScrollY = y;
+      })
 
       if (this.showAccountPanel) {
         Column()

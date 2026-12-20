@@ -1070,7 +1070,7 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
   }
 
   private isSubFromThreadAuthor(sub: Dict): boolean {
-    const authorId = Number(sub.author_id || (sub.author as Dict)?.id || 0);
+    const authorId = Number(sub.author_id || sub.authorId || (sub.author as Dict)?.id || (sub.author as Dict)?.user_id || 0);
     const lzId = Number(this.threadData?.authorId || this.threadData?.author_id || 0);
     return authorId > 0 && authorId === lzId;
   }
@@ -1078,8 +1078,8 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
   /** 楼中楼作者是否就是所在楼层的层主（楼主优先，不重复标记） */
   private isSubFromFloorAuthor(post: Dict, sub: Dict): boolean {
     if (this.isSubFromThreadAuthor(sub)) return false;
-    const subUid = Number(sub.author_id || (sub.author as Dict)?.id || 0);
-    const postUid = Number(post.author_id || post.authorId || (post.author as Dict)?.id || 0);
+    const subUid = Number(sub.author_id || sub.authorId || (sub.author as Dict)?.id || (sub.author as Dict)?.user_id || 0);
+    const postUid = Number(post.author_id || post.authorId || (post.author as Dict)?.id || (post.author as Dict)?.user_id || 0);
     return subUid > 0 && subUid === postUid;
   }
 
@@ -1181,15 +1181,14 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
                                 .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
                                 .fontColor(this.col().ink)
                                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                              if (Number(this.threadData!.authorLevel || 0) > 0) {
-                                Text('Lv.' + String(Number(this.threadData!.authorLevel)))
-                                  .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-                                  .fontColor(lumenLevelFg(Number(this.threadData!.authorLevel), this.isDark))
-                                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                                  .backgroundColor(lumenLevelBg(Number(this.threadData!.authorLevel), this.isDark))
-                                  .borderRadius(4)
-                                  .margin({ left: 6 })
-                              }
+                              // 等级胶囊：数据没给等级时也补一个 Lv.1，作者行不会只剩昵称
+                              Text('Lv.' + String(this.threadAuthorLevel()))
+                                .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+                                .fontColor(lumenLevelFg(this.threadAuthorLevel(), this.isDark))
+                                .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                                .backgroundColor(lumenLevelBg(this.threadAuthorLevel(), this.isDark))
+                                .borderRadius(6)
+                                .margin({ left: 6 })
                               Blank()
                             }
                             .width('100%')
@@ -2124,6 +2123,12 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     return lumenReadAgree(post).count;
   }
 
+  /** 1F 楼主等级：接口没带等级时兜底为 1，胶囊位始终有内容。 */
+  private threadAuthorLevel(): number {
+    const lv = Number(this.threadData?.authorLevel || 0);
+    return lv > 0 ? lv : 1;
+  }
+
   /** 点赞数：1~9999 显示具体数字（最多 4 位），≥10000 才缩写为「1.2w」，不做「99+」截断。 */
   private formatCount(n: number): string {
     return formatLikeCount(n);
@@ -2433,19 +2438,34 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
               NavigationHelper.navigate('pages/user/UserProfilePage', { uid: uid });
             }
           })
+        // 身份标识做成小胶囊：Span 本身没有 padding，用 textBackgroundStyle 上底色 + 圆角，
+        // 白边靠文字两侧的空格撑出来（约 5vp），这样仍与正文保持同一行流式不被拆行。
         if (this.isSubFromThreadAuthor(sub)) {
-          Span(' 楼主')
-            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-            .fontColor(this.col().coral)
-        } else if (this.isSubFromFloorAuthor(post, sub)) {
-          Span(' 层主')
-            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+          Span('  楼主  ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
             .fontColor(this.col().accentInk)
+            .textBackgroundStyle({ color: this.col().accentWeak, radius: 6 })
+        } else if (this.isSubFromFloorAuthor(post, sub)) {
+          Span('  层主  ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+            .fontColor(this.col().accentInk)
+            .textBackgroundStyle({ color: this.col().accentWeak, radius: 6 })
+        } else if (this.getPostBawuRole(sub) === 1) {
+          Span('  吧主  ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+            .fontColor(this.col().accentInk)
+            .textBackgroundStyle({ color: this.col().accentWeak, radius: 6 })
+        } else if (this.getPostBawuRole(sub) === 2) {
+          Span('  小吧主  ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+            .fontColor(this.col().accentInk)
+            .textBackgroundStyle({ color: this.col().accentWeak, radius: 6 })
         }
         if (this.resolveSubAuthorLevel(sub) > 0) {
-          Span(' Lv.' + String(this.resolveSubAuthorLevel(sub)))
-            .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+          Span('  Lv.' + String(this.resolveSubAuthorLevel(sub)) + '  ')
+            .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
             .fontColor(lumenLevelFg(this.resolveSubAuthorLevel(sub), this.isDark))
+            .textBackgroundStyle({ color: lumenLevelBg(this.resolveSubAuthorLevel(sub), this.isDark), radius: 6 })
         }
         if (this.subFloorNo(sub) > 0) {
           Span(' ' + String(this.subFloorNo(sub)) + 'F')
@@ -2512,49 +2532,77 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
             .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
             .fontColor(this.col().ink)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (post.floor) {
-            Text(String(post.floor) + 'F')
-              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-              .fontColor(this.col().accentInk)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .backgroundColor(this.col().accentWeak)
-              .borderRadius(5)
-              .margin({ left: 6 })
-          }
+            .flexShrink(1)
           if (Number(post.author_id || post.authorId || 0) > 0 && Number(post.author_id || post.authorId || 0) === Number(this.threadData?.authorId || 0)) {
             Text('楼主')
               .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-              .fontColor(this.col().coral)
+              .fontColor(this.col().accentInk)
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+              .backgroundColor(this.col().accentWeak)
+              .borderRadius(6)
               .margin({ left: 6 })
+              .flexShrink(0)
           } else if (this.getPostBawuRole(post) === 1) {
             Text('吧主')
               .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-              .fontColor(this.col().warn)
+              .fontColor(this.col().accentInk)
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+              .backgroundColor(this.col().accentWeak)
+              .borderRadius(6)
               .margin({ left: 6 })
+              .flexShrink(0)
           } else if (this.getPostBawuRole(post) === 2) {
             Text('小吧主')
               .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
               .fontColor(this.col().accentInk)
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+              .backgroundColor(this.col().accentWeak)
+              .borderRadius(6)
               .margin({ left: 6 })
+              .flexShrink(0)
           }
           if (this.resolvePostAuthorLevel(post) > 0) {
             Text('Lv.' + String(this.resolvePostAuthorLevel(post)))
               .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
               .fontColor(lumenLevelFg(this.resolvePostAuthorLevel(post), this.isDark))
-              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 })
               .backgroundColor(lumenLevelBg(this.resolvePostAuthorLevel(post), this.isDark))
-              .borderRadius(4)
+              .borderRadius(6)
               .margin({ left: 6 })
+              .flexShrink(0)
           }
+          Blank()
+          // 本楼点赞：0 赞只留空心爱心，点一下就走 toggleLikePost
+          Row() {
+            if (this.getPostAgreeCount(post) > 0) {
+              Text(this.formatCount(this.getPostAgreeCount(post)))
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.getPostAgreed(post) ? this.col().coral : this.col().ink3)
+                .margin({ right: 3 })
+            }
+            Image($r('app.media.ic_favorite'))
+              .width(16).height(16)
+              .fillColor(this.getPostAgreed(post) ? this.col().coral : this.col().ink3)
+              .opacity(this.getPostAgreed(post) ? 1 : 0.55)
+          }
+          .alignItems(VerticalAlign.Center)
+          .margin({ left: 8 })
+          .onClick(() => { void this.toggleLikePost(post); }, 12)
         }
         .width('100%')
         .alignItems(VerticalAlign.Center)
 
-        // 作者行第二行：时间 + IP（点赞/收藏不再放在作者行）
+        // 作者行第二行：时间 · 楼层 · IP
         Row() {
           Text(this.formatPostTime(post))
             .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
             .fontColor(this.col().ink3)
+          if (post.floor) {
+            Text('· ' + String(post.floor) + 'F')
+              .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+              .fontColor(this.col().ink3)
+              .margin({ left: 6 })
+          }
           if (this.resolvePostAuthorIp(post).length > 0) {
             Text('· ' + this.resolvePostAuthorIp(post))
               .fontFamily(this.appFontFamily).fontSize(this.ty().caption)

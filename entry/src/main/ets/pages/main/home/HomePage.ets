@@ -32,6 +32,7 @@ import ITiebaApi from '../../../core/api/ITiebaApi';
 import PreferencesManager from '../../../core/storage/PreferencesManager';
 import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBackdropBlur, glassSearchSurface, stripForumHtml } from '../../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../../core/utils/SystemBarHelper';
+import { updateNavBarAutoHide } from '../../../core/utils/NavBarAutoHide';
 import { LumenType, lumenType } from '../../../core/theme/LumenType';
 
 @Component
@@ -636,6 +637,8 @@ export default struct HomePage {
       if (on !== this.glassOn) this.glassOn = on;
       // 上滑隐藏顶栏：问候语 + 最近吧整块收起，下拉 / 回顶再放出来
       this.onHomeHeaderScroll(yOffset);
+      // 上滑收起悬浮底栏，下拉 / 回顶再放回来
+      updateNavBarAutoHide(yOffset, this.recentScroller.currentOffset().yOffset);
     })
   }
 
@@ -953,9 +956,9 @@ export default struct HomePage {
       })
       .width(214)
       Blank()
-      // 关注的吧入口：青瓷底色胶囊，和「热帖 / 新帖」分段同一行但更显眼。
+      // 分类找吧入口：青瓷底色胶囊，和「热帖 / 新帖」分段同一行但更显眼。
       Row() {
-        Text('我的关注的吧')
+        Text('分类找吧')
           .fontFamily(this.appFontFamily)
           .fontSize(Math.round(12.5 * this.fontScale))
           .fontWeight(FontWeight.Medium)
@@ -972,7 +975,7 @@ export default struct HomePage {
       .borderRadius(16)
       .backgroundColor(this.pal().accentWeak)
       .alignItems(VerticalAlign.Center)
-      .onClick(() => { NavigationHelper.navigate('pages/user/FollowedForumsPage'); })
+      .onClick(() => { NavigationHelper.navigate('pages/forum/ForumCategoryPage'); })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 16 })

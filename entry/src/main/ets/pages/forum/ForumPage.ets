@@ -1209,6 +1209,12 @@ async loadRightHotThreads(loadMore: boolean = false): Promise<void> {
     return this.formatLikeStat(n);
   }
 
+  /** 转发数：与点赞同风格格式化；取不到或 0 时不渲染数字。 */
+  private threadShareNumText(thread: Dict): string {
+    const n = getNum(thread, 'share_num', 'shareNum');
+    return this.formatStat(n);
+  }
+
   private threadLikeText(thread: Dict): string {
     const n = getNum(thread, 'agree_num', 'agreeNum', 'like_num', 'likeNum', 'zan_num', 'zanNum');
     return n > 0 ? this.formatLikeStat(n) + ' 赞' : '赞';
@@ -1706,6 +1712,11 @@ async loadRightHotThreads(loadMore: boolean = false): Promise<void> {
               Image($r('app.media.ic_share'))
                 .width(18).height(18)
                 .fillColor(this.col().ink3)
+              if (getNum(thread, 'share_num', 'shareNum') > 0) {
+                Text(this.threadShareNumText(thread))
+                  .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                  .fontColor(this.col().ink3).margin({ left: 5 })
+              }
             }
             .layoutWeight(1).height(34).justifyContent(FlexAlign.Center)
             .onClick(() => { this.shareThread(thread); })

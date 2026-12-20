@@ -10,8 +10,8 @@
 *.keystore
 # 签名配置
 build-profile.json5
-# AI 辅助 Python 库
-api/
+# AI 辅助 Python 库（只忽略仓库根目录的 api/，勿吞掉 ets/core/api）
+/api/
 tiebalite-profile.json
 local.properties
 

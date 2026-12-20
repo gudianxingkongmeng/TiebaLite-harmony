@@ -24,6 +24,7 @@ import { lumenEnterEffect, lumenStaggerDelay } from '../../../components/lumen/L
 import { Dict } from '../../../core/types/Dict';
 import ITiebaApi, { ApiCallback } from '../../../core/api/ITiebaApi';
 import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithWhite, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, withAlpha, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBlurLevel } from '../../../core/utils/DataHelper';
+import { updateNavBarAutoHide, resetNavBarAutoHide } from '../../../core/utils/NavBarAutoHide';
 
 const TAB_NAMES: string[] = ['回复', '@ 我', '赞'];
 
@@ -55,7 +56,9 @@ export default struct NotificationsPage {
   @State hasMoreMention: boolean = true;
   @State agreePage: number = 1;
   @State hasMoreAgree: boolean = true;
-  @State loadingMore: boolean = false;
+  /** 每个 tab 独立的「加载更多」状态：切换 tab 时互不影响，也不会把上一个 tab 的页码写串 */
+  @State replyLoadingMore: boolean = false;
+  @State mentionLoadingMore: boolean = false;
   @State agreeLoadingMore: boolean = false;
   @State tabIndicatorOffset: number = 0;
   @State indicatorWidth: number = 20;
@@ -69,7 +72,6 @@ export default struct NotificationsPage {
 
   private tabNames: string[] = TAB_NAMES;
   private api: ITiebaApi = TiebaApi.getInstance();
-  private loadLock: boolean = false;
   private scrollers: Scroller[] = [new Scroller(), new Scroller(), new Scroller()];
   @State scrollTop: number = 0;
   /** 三个 tab 行（回复 / @我 / 赞 + 查看未读）是否显示：上滑累计 40vp 收起，下拉累计 8vp 或回顶展开 */
@@ -189,6 +191,7 @@ export default struct NotificationsPage {
       if (tab === 0) this.replyRefreshing = false;
       else if (tab === 1) this.mentionRefreshing = false;
       else if (tab === 2) this.agreeRefreshing = false;
+      this.autoFillIfNeeded(tab);
     }
   }
 
@@ -218,63 +221,58 @@ export default struct NotificationsPage {
       console.error('TiebaLite: notification error=' + String(e));
     } finally {
       this.loading = false;
+      this.autoFillIfNeeded(this.selectedTab);
     }
   }
 
-  async loadReplyPage(page: number, replace: boolean): Promise<void> {
+  async loadReplyPage(page: number, replace: boolean): Promise<boolean> {
     const data: Dict = await this.promisify((cb: ApiCallback<Dict>): void => { this.api.replyMe(page, cb); });
-    const d = (data.data as Dict) || data;
     const items = this.extractList(data);
     console.info('TiebaLite: replyMe p' + page + ' count=' + items.length + ' keys=' + (items[0] ? Object.keys(items[0]).join(',') : 'empty'));
     if (replace) {
       this.replies = items;
-    } else if (items.length > 0) {
-      const merged = this.dedupArray(this.replies, items);
-      if (merged.length > this.replies.length) {
-        this.replies = merged;
-      } else {
-        this.hasMoreReply = false;
-        return;
-      }
+      this.replyPage = page;
+      this.hasMoreReply = this.parseHasMore(data, items.length);
+      return true;
     }
     if (items.length === 0) {
       this.hasMoreReply = false;
-    } else {
-      const pageObj = (d.page as Dict) || {};
-      const hasMoreField = pageObj['has_more'] ?? d['has_more'] ?? d['hasMore'];
-      this.hasMoreReply = hasMoreField !== undefined ? Number(hasMoreField) !== 0 : true;
+      return true;
     }
+    const before = this.replies.length;
+    const merged = this.dedupArray(this.replies, items);
+    if (merged.length > before) this.replies = merged;
+    this.replyPage = page;
+    this.hasMoreReply = this.parseHasMore(data, items.length) && page < 200;
+    return true;
   }
 
-  async loadMentionPage(page: number, replace: boolean): Promise<void> {
+  async loadMentionPage(page: number, replace: boolean): Promise<boolean> {
     const data: Dict = await this.promisify((cb: ApiCallback<Dict>): void => { this.api.atMe(page, cb); });
-    const d = (data.data as Dict) || data;
     const items = this.extractList(data);
     console.info('TiebaLite: atMe p' + page + ' count=' + items.length);
     if (replace) {
       this.mentions = items;
-    } else if (items.length > 0) {
-      const merged = this.dedupArray(this.mentions, items);
-      if (merged.length > this.mentions.length) {
-        this.mentions = merged;
-      } else {
-        this.hasMoreMention = false;
-        return;
-      }
+      this.mentionPage = page;
+      this.hasMoreMention = this.parseHasMore(data, items.length);
+      return true;
     }
     if (items.length === 0) {
       this.hasMoreMention = false;
-    } else {
-      this.hasMoreMention = true;
+      return true;
     }
+    const before = this.mentions.length;
+    const merged = this.dedupArray(this.mentions, items);
+    if (merged.length > before) this.mentions = merged;
+    this.mentionPage = page;
+    this.hasMoreMention = this.parseHasMore(data, items.length) && page < 200;
+    return true;
   }
 
-  async loadAgreePage(page: number, replace: boolean): Promise<void> {
+  async loadAgreePage(page: number, replace: boolean): Promise<boolean> {
     const data: Dict = await this.promisify((cb: ApiCallback<Dict>): void => { this.api.agreeMe(page, cb); });
-    const d = (data.data as Dict) || data;
     const items = this.extractList(data);
-    console.info('TiebaLite: agreeMe p' + page + ' count=' + items.length + ' keys=' + (items[0] ? Object.keys(items[0]).join(',') : 'empty') + ' firstItem=' + JSON.stringify(items[0] || {}).substring(0, 500));
-    console.info('TiebaLite: agreeMe respKeys=' + Object.keys(data).join(',') + ' dataKeys=' + Object.keys(d).join(',') + ' has_more=' + JSON.stringify(d['has_more']) + ' itemsFirstId=' + (items[0] ? items[0]['id'] : 'none'));
+    console.info('TiebaLite: agreeMe p' + page + ' count=' + items.length + ' keys=' + (items[0] ? Object.keys(items[0]).join(',') : 'empty'));
     if (items.length > 0 && items[0]) {
       const replyerEmpty = Object.keys(this.getReplyer(items[0])).length === 0;
       const contentEmpty = !this.getContent(items[0]);
@@ -283,25 +281,42 @@ export default struct NotificationsPage {
       const aiKeys = aiObj ? Object.keys(aiObj).join(',') : '';
       const aKeys = aObj ? Object.keys(aObj).join(',') : '';
       console.info('TiebaLite: agreeMe emptyFields replyer=' + replyerEmpty + ' content=' + contentEmpty + ' itemKeys=' + Object.keys(items[0]).join(',') + ' agreeInfoKeys=' + aiKeys + ' agreeKeys=' + aKeys);
-      const fullDump: string = JSON.stringify(items[0]).substring(0, 2000);
-      console.info('TiebaLite: agreeMe FULL first item: ' + fullDump);
     }
     if (replace) {
       this.agrees = items;
-    } else if (items.length > 0) {
-      const merged = this.dedupArray(this.agrees, items);
-      if (merged.length > this.agrees.length) {
-        this.agrees = merged;
-      } else {
-        this.hasMoreAgree = false;
-        return;
-      }
+      this.agreePage = page;
+      this.hasMoreAgree = this.parseHasMore(data, items.length);
+      return true;
     }
     if (items.length === 0) {
       this.hasMoreAgree = false;
-    } else {
-      this.hasMoreAgree = true;
+      return true;
     }
+    const before = this.agrees.length;
+    const merged = this.dedupArray(this.agrees, items);
+    if (merged.length > before) this.agrees = merged;
+    this.agreePage = page;
+    this.hasMoreAgree = this.parseHasMore(data, items.length) && page < 200;
+    return true;
+  }
+
+  /**
+   * 统一解析分页字段 page.has_more（安卓 MessageListBean 同款，字符串 "1"/"0"）。
+   * 优先 page.has_more，其次 data.has_more / hasMore；字段缺失时乐观继续，
+   * 避免某些接口不回 has_more 时只拉到第一页（页码上限 200 兜底防死循环）。
+   */
+  private parseHasMore(data: Dict, count: number): boolean {
+    if (count <= 0) return false;
+    const d: Dict = (data.data as Dict) || data;
+    const pageObj: Dict = (d.page as Dict) || (data.page as Dict) || {};
+    let raw: Object | undefined = pageObj['has_more'];
+    if (raw === undefined || raw === null) raw = pageObj['hasMore'];
+    if (raw === undefined || raw === null) raw = d['has_more'];
+    if (raw === undefined || raw === null) raw = d['hasMore'];
+    if (raw === undefined || raw === null) return true;
+    if (typeof raw === 'boolean') return raw;
+    const s: string = String(raw).toLowerCase();
+    return s === '1' || s === 'true';
   }
 
   private getWinWidth(): number {
@@ -378,6 +393,7 @@ export default struct NotificationsPage {
       (index === 1 && this.mentions.length === 0) ||
       (index === 2 && this.agrees.length === 0);
     if (needLoad) { this.loadCurrentTab(); }
+    else { this.autoFillIfNeeded(index); }
   }
 
   onSwiperChange(index: number): void {
@@ -386,45 +402,78 @@ export default struct NotificationsPage {
     this.tabsVisible = true;
     this._tabScrollAcc[index] = 0;
     this.lastScrollYByTab[index] = this.scrollers[index].currentOffset().yOffset;
+    // 切 tab 强制恢复悬浮底栏
+    resetNavBarAutoHide();
     const needLoad = (index === 0 && this.replies.length === 0) ||
       (index === 1 && this.mentions.length === 0) ||
       (index === 2 && this.agrees.length === 0);
     if (needLoad) { this.loadCurrentTab(); }
+    else { this.autoFillIfNeeded(index); }
   }
 
-  async loadNextPage(): Promise<void> {
-    if (this.loadLock) return;
-    this.loadLock = true;
+  /**
+   * 按 tab 独立翻页：由对应 List 的 onReachEnd / 「加载更多」传入自己的 tab，
+   * 避免 Swiper 里未选中的列表触发 onReachEnd 时偷偷推进当前选中 tab 的页码。
+   * 只有 has_more=false（或本页为空）才停；失败时页码不前移，下次重试不会跳页。
+   */
+  async loadNextPage(tab: number): Promise<void> {
+    if (!this.hasMoreFor(tab)) return;
+    if (this.isLoadingMore(tab)) return;
+    // 首屏还没回来时 items 为空，此时不能把页码 +1，否则会跳过第二页
+    if (this.getItems(tab).length === 0) return;
+    const nextPage: number = this.pageFor(tab) + 1;
+    this.setLoadingMore(tab, true);
     try {
-      const shouldLoad = (this.selectedTab === 0 && this.hasMoreReply) ||
-                         (this.selectedTab === 1 && this.hasMoreMention) ||
-                         (this.selectedTab === 2 && this.hasMoreAgree);
-      if (!shouldLoad) return;
-      if (this.selectedTab === 2) {
-        if (this.agreeLoadingMore) return;
-        this.agreeLoadingMore = true;
-      } else {
-        if (this.loadingMore) return;
-        this.loadingMore = true;
+      let ok: boolean = false;
+      if (tab === 0) {
+        ok = await this.loadReplyPage(nextPage, false);
+      } else if (tab === 1) {
+        ok = await this.loadMentionPage(nextPage, false);
+      } else if (tab === 2) {
+        ok = await this.loadAgreePage(nextPage, false);
       }
-      if (this.selectedTab === 0) {
-        this.replyPage++;
-        await this.loadReplyPage(this.replyPage, false);
-      } else if (this.selectedTab === 1) {
-        this.mentionPage++;
-        await this.loadMentionPage(this.mentionPage, false);
-      } else if (this.selectedTab === 2) {
-        this.agreePage++;
-        await this.loadAgreePage(this.agreePage, false);
+      if (!ok) {
+        console.warn('TiebaLite: loadNextPage tab=' + tab + ' page=' + nextPage + ' failed');
       }
-    } catch (e) {} finally {
-      this.loadLock = false;
-      if (this.selectedTab === 2) {
-        this.agreeLoadingMore = false;
-      } else {
-        this.loadingMore = false;
-      }
+    } catch (e) {
+      console.warn('TiebaLite: loadNextPage tab=' + tab + ' page=' + nextPage + ' error=' + String(e));
+    } finally {
+      this.setLoadingMore(tab, false);
     }
+  }
+
+  private pageFor(tab: number): number {
+    if (tab === 0) return this.replyPage;
+    if (tab === 1) return this.mentionPage;
+    return this.agreePage;
+  }
+
+  /**
+   * 首页数据不足一屏时 onReachEnd 不会触发，会导致 has_more=true 却永远停在第 1 页。
+   * 这里在首页/刷新完成后检查一次是否已经到底，是就接着拉下一页。
+   */
+  private autoFillIfNeeded(tab: number): void {
+    if (tab !== this.selectedTab) return;
+    if (!this.hasMoreFor(tab) || this.getItems(tab).length === 0) return;
+    setTimeout(() => {
+      if (tab !== this.selectedTab) return;
+      if (!this.hasMoreFor(tab) || this.isLoadingMore(tab) || this.getItems(tab).length === 0) return;
+      let atEnd: boolean = false;
+      try {
+        atEnd = this.scrollers[tab].isAtEnd();
+      } catch (e) {
+        atEnd = false;
+      }
+      if (atEnd) {
+        void this.loadNextPage(tab);
+      }
+    }, 150);
+  }
+
+  private setLoadingMore(tab: number, value: boolean): void {
+    if (tab === 0) this.replyLoadingMore = value;
+    else if (tab === 1) this.mentionLoadingMore = value;
+    else this.agreeLoadingMore = value;
   }
 
   private promisify(fn: (cb: ApiCallback<Dict>) => void): Promise<Dict> {
@@ -477,22 +526,33 @@ export default struct NotificationsPage {
     return [...existing, ...unique];
   }
 
+  /**
+   * 通知唯一键。replyme/atme 回包里同一主题帖的多条回复 thread_id 相同，
+   * 旧实现先取 thread_id 会让 ForEach key 重复：ArkUI 对重复 key 只保留一条，
+   * 列表看起来就「只拉到部分数据」；翻页去重时也会把新页误判成旧数据提前停。
+   * 现在以「楼」post_id 为主，叠加时间与作者兜底，保证每条通知键唯一且稳定。
+   */
   private getItemId(item: Dict): string {
-    const id = getStr(item, 'id', 'thread_id', 'threadId', 'post_id', 'postId', 'tid', 'pid', 'agree_id', 'agreeId', 'agreeId');
-    if (id) return 'id:' + id;
-    const subObjs: string[] = ['post_info', 'thread_info', 'source', 'thread', 'agree', 'agree_info', 'agree_info_ext', 'post', 'reply'];
+    let threadId = getStr(item, 'thread_id', 'threadId', 'tid');
+    let postId = getStr(item, 'post_id', 'postId', 'pid', 'sub_post_id', 'subPostId', 'spid', 'agree_id', 'agreeId');
+    const subObjs: string[] = ['agree_info', 'agree_info_ext', 'agree', 'post_info', 'thread_info', 'source', 'thread', 'post', 'reply'];
     for (const sub of subObjs) {
       const obj = item[sub] as Dict;
-      if (obj) {
-        const sid = getStr(obj, 'id', 'thread_id', 'threadId', 'post_id', 'postId', 'tid', 'pid');
-        if (sid) return 'id:' + sid;
-      }
+      if (!obj) continue;
+      if (!threadId) threadId = getStr(obj, 'thread_id', 'threadId', 'tid', 'id');
+      if (!postId) postId = getStr(obj, 'post_id', 'postId', 'pid', 'sub_post_id', 'subPostId', 'spid', 'agree_id', 'agreeId', 'id');
+      if (threadId && postId) break;
     }
     const author = this.getReplyer(item);
-    const authorName = getStr(author, 'name', 'name_show', 'user_name', 'nickname');
-    const content = this.getContent(item).substring(0, 50);
+    const authorKey = getStr(author, 'id', 'user_id', 'uid', 'userId', 'name', 'name_show', 'user_name', 'nickname');
     const time = this.getTime(item);
-    return authorName + '|' + content + '|' + time;
+    let key: string = '';
+    if (threadId) key += 't' + threadId;
+    if (postId) key += '_p' + postId;
+    if (time) key += '_' + time;
+    if (authorKey) key += '_u' + authorKey;
+    if (key.length > 0) return key;
+    return 'c' + this.getContent(item).substring(0, 50) + '_' + time;
   }
 
   private getUnreadCount(tabIndex: number): number {
@@ -679,7 +739,7 @@ export default struct NotificationsPage {
   }
 
   private getTime(item: Dict): string {
-    const direct = getStr(item, 'time', 'timestamp', 'create_time', 'reply_time', 'last_time');
+    const direct = getStr(item, 'time', 'timestamp', 'create_time', 'reply_time', 'last_time', 'agree_time', 'agreeTime');
     if (direct) return direct;
     const subObjs: string[] = ['post_info', 'thread_info', 'source', 'thread', 'agree', 'agree_info', 'agree_info_ext', 'agree_ext', 'post', 'reply'];
     for (const sub of subObjs) {
@@ -876,7 +936,7 @@ export default struct NotificationsPage {
               Text('加载更多')
                 .fontFamily(this.appFontFamily).fontSize(this.ty().title)
                 .fontColor(this.pal().accentInk)
-                .onClick(() => { void this.loadNextPage(); })
+                .onClick(() => { void this.loadNextPage(tab); })
             }
             .width('100%').height(56).justifyContent(FlexAlign.Center)
           }
@@ -902,7 +962,7 @@ export default struct NotificationsPage {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .backgroundColor(this.pal().bg)
     .edgeEffect(EdgeEffect.None)
-    .onReachEnd(() => { void this.loadNextPage(); })
+    .onReachEnd(() => { void this.loadNextPage(tab); })
     .onScroll(() => {
       const y = this.scrollers[tab].currentOffset().yOffset;
       const delta = y - this.lastScrollYByTab[tab];
@@ -910,6 +970,8 @@ export default struct NotificationsPage {
       this.scrollTop = y;
       // tab 行随滚动显隐：上滑收起、下拉 / 回顶展开（与首页问候区、帖子页胶囊同一套规则）
       this.onTabRowScroll(y, delta, tab);
+      // 上滑收起悬浮底栏，下拉 / 回顶再放回来
+      updateNavBarAutoHide(delta, y);
     })
   }
 
@@ -1086,7 +1148,7 @@ export default struct NotificationsPage {
       }
       .width('100%').height('100%')
 
-      if (((this.selectedTab !== 2 && this.loadingMore) || (this.selectedTab === 2 && this.agreeLoadingMore))) {
+      if (this.isLoadingMore(this.selectedTab)) {
         Column() {
           GearCycle({ gearSize: 32, color: this.pal().accent, refreshing: true })
         }
@@ -1202,8 +1264,9 @@ export default struct NotificationsPage {
   }
 
   private isLoadingMore(tab: number): boolean {
-    if (tab === 2) return this.agreeLoadingMore;
-    return this.loadingMore;
+    if (tab === 0) return this.replyLoadingMore;
+    if (tab === 1) return this.mentionLoadingMore;
+    return this.agreeLoadingMore;
   }
 
   private getUnreadTotal(): number {
@@ -1279,14 +1342,24 @@ export default struct NotificationsPage {
     if (isNaN(ts)) return timeStr;
     if (ts < 1e8) return '';
     const d = new Date(ts > 1e12 ? ts : ts * 1000);
-    const diff = Date.now() - d.getTime();
-    if (diff < 60000) return '刚刚';
-    if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前';
-    if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
-    if (diff < 172800000) return '昨天';
-    if (diff < 2592000000) return Math.floor(diff / 86400000) + '天前';
+    const now = new Date();
     const month = (d.getMonth() + 1).toString().padStart(2, '0');
     const day = d.getDate().toString().padStart(2, '0');
-    return month + '-' + day + ' ' + d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0');
+    // 不是今年的通知必须带年份（如 2025-03-04），否则「03-04」会被误读成今年
+    if (d.getFullYear() !== now.getFullYear()) {
+      return d.getFullYear().toString() + '-' + month + '-' + day;
+    }
+    const diff = now.getTime() - d.getTime();
+    // 同一年内才用相对时间；未来时间（时钟误差）直接落到绝对时间
+    if (diff >= 0) {
+      if (diff < 60000) return '刚刚';
+      if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前';
+      if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
+      if (diff < 172800000) return '昨天';
+      if (diff < 2592000000) return Math.floor(diff / 86400000) + '天前';
+    }
+    const hour = d.getHours().toString().padStart(2, '0');
+    const minute = d.getMinutes().toString().padStart(2, '0');
+    return month + '-' + day + ' ' + hour + ':' + minute;
   }
 }

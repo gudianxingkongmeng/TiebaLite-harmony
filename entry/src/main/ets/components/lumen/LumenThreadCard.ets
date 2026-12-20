@@ -558,6 +558,11 @@ export struct LumenThreadCard {
     return this.likeCount > 0 ? formatLikeCount(this.likeCount) : '0';
   }
 
+  /** 转发数：热帖流由 HotThreadListProto 解出 shareNum，取不到或 0 时卡片只留图标。 */
+  private shareCount(): number {
+    return getNum(this.thread, 'shareNum', 'share_num');
+  }
+
   private metaLine(): string {
     return this.authorName();
   }
@@ -730,6 +735,13 @@ export struct LumenThreadCard {
             Image($r('app.media.ic_share'))
               .width(15).height(15)
               .fillColor(this.pal().ink3)
+            if (this.shareCount() > 0) {
+              Text(String(this.shareCount()))
+                .fontFamily(this.fontFamily)
+                .fontSize(this.ty().caption)
+                .fontColor(this.pal().ink3)
+                .margin({ left: 5 })
+            }
           }
           .layoutWeight(1)
           .height(34)

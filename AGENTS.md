@@ -1,5 +1,16 @@
 # Session Record
 
+## 分类找吧（吧广场）接上真数据 + 首页入口替换（2026-12-21）
+
+- **根因**：`/c/f/forum/getForumSquare` 不带 `sign` 时服务端返回 `error_code=102 未知错误`（旧代码走 `HttpClient.get` 不签名，所以永远拿不到吧）；另外旧分类名（娱乐明星/闲·趣/动漫宅/生活家）服务端没有，即使签名对也是 0 个吧。
+- **签名公式（curl 实测）**：key 字典序 → 拼 `k=v` **直接相连（不加 `&`）** → 末尾拼 `tiebaclient!!!` → MD5 小写。用 `k=v&k=v` 拼会 102。
+- **新增 `core/api/SignUtil.ts`**：`buildSignSource()` / `appendSign()`（补 `_client_version=22.10.1.0`、`_client_type=2`、`cuid`、`timestamp` 秒，有账号时带 BDUSS/STOKEN）/ `signedGet()` / `signedPost()`（自拼 URL/表单，签名覆盖全部参数；每个 path 首次请求打印 URL + 响应前 400 字）。
+- **`MixedTiebaApiImpl.getSquareForums()`**：改用 `signedGet(PROTOBUF_TIEBA, GET_FORUM_SQUARE)`，新增 `secondClassName?` 参数与 `hasSquarePayload()` 空壳判断。
+- **`ForumCategoryPage.ets`**：分类改为服务端 `page_structure`（推荐/热门/黑马/游戏…26 个），新增 `second_class_list` 子分类条、`page.has_more` 分页「加载更多」、`member_count` 关注数；square 失败时**保留分类条**（不再静默清空）+ 提示 + 退回 forumGuide 兜底。
+- **`HomePage.ets`**：首页绿色胶囊「我的关注的吧 →」改为「分类找吧 →」，点击跳 `pages/forum/ForumCategoryPage`（位置/样式未动）。
+- **验证**：模拟器截图 `docs/screenshots/forum-category/`；签名/接口证据 `docs/forum-category-square-sign.md`。
+- 构建：`assembleHap` 通过；unsigned 装 127.0.0.1:5555，signed 装 192.168.1.148:39137（只装不启动）。
+
 ## BUILD NOTE
 - Set `$env:JAVA_HOME = "C:\Program Files\Huawei\DevEco Studio\jbr"; $env:Path = "C:\Program Files\Huawei\DevEco Studio\jbr\bin;$env:Path"` before building.
 - Build from project root: `& "C:\Program Files\Huawei\DevEco Studio\tools\hvigor\bin\hvigorw.bat" assembleHap --mode module -p module=entry@default -p product=default --no-daemon`

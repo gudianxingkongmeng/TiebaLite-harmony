@@ -574,10 +574,13 @@ struct SubPostsPage {
           if (u) { const uid = Number(u.id || u.user_id); if (uid > 0 && !this._userMap.has(uid)) this._userMap.set(uid, u); }
         }
       }
-      if (this.parentPost) {
-        const pa = this.parentPost.author as Dict;
-        if (pa) {
-          this.floorOwnerId = Number(pa.id || 0);
+      const parentLoaded: Dict | null = this.parentPost;
+      if (parentLoaded) {
+        // 层主 uid：优先取父楼扁平 author_id，其次 author.id / author.user_id，
+        // 只要任一写法有值就记下来，避免「层主」胶囊因为取不到 id 而不显示。
+        const pOwner = this.authorUid(parentLoaded);
+        if (pOwner > 0) {
+          this.floorOwnerId = pOwner;
         }
       }
       if (this.lzId <= 0) {
@@ -1208,9 +1211,13 @@ struct SubPostsPage {
             }
             if (this.getLevel(post.author as Dict) > 0) {
               Text('Lv.' + this.getLevel(post.author as Dict))
-                .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-                .fontColor(this.getLevelColor(this.getLevel(post.author as Dict)))
-                .margin({ left: 6 })
+                .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+                .fontColor(lumenLevelFg(this.getLevel(post.author as Dict), this.isDark))
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(lumenLevelBg(this.getLevel(post.author as Dict), this.isDark))
+                .borderRadius(6)
+                .margin({ left: 5 })
+                .flexShrink(0)
             }
             Blank()
           }
@@ -1289,49 +1296,59 @@ struct SubPostsPage {
   @Builder
   private subPostItem(sub: Dict, index: number) {
     Row() {
-      Avatar({ portrait: buildPortraitUrl(this.getAuthorPortrait(sub)), avatarSize: 30, defaultName: this.getAuthorName(sub.author as Dict) })
+      Avatar({ portrait: buildPortraitUrl(this.getAuthorPortrait(sub)), avatarSize: 30, defaultName: this.subAuthorName(sub) })
         .margin({ top: 6 })
         .onClick(() => {
-          NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(this.getAuthorId(sub.author as Dict)) })
+          const uid = this.authorUid(sub);
+          if (uid > 0) {
+            NavigationHelper.navigate('pages/user/UserProfilePage', { uid: String(uid) })
+          }
         })
 
       Column() {
         Column() {
-          // 昵称行：昵称 + 楼主/层主 + 楼层 + Lv，点赞固定在右上角
+          // 昵称行：昵称 + 楼主/层主胶囊 + Lv 胶囊，点赞固定在右上角
           Row() {
-            Text(this.getAuthorName(sub.author as Dict))
+            Text(this.subAuthorName(sub))
               .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontWeight(FontWeight.Medium)
               .fontColor(this.col().ink)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1)
-            if (this.getAuthorId(sub.author as Dict) === this.lzId && this.lzId > 0) {
+            if (this.lzId > 0 && this.authorUid(sub) === this.lzId) {
               Text('楼主')
-                .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-                .fontColor(this.col().coral)
+                .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+                .fontColor(this.col().accentInk)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(this.col().accentWeak)
+                .borderRadius(6)
                 .margin({ left: 6 })
                 .flexShrink(0)
-            } else if (this.getAuthorId(sub.author as Dict) === this.floorOwnerId && this.floorOwnerId > 0) {
+            } else if (this.floorOwnerUid() > 0 && this.authorUid(sub) === this.floorOwnerUid()) {
               Text('层主')
-                .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+                .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
                 .fontColor(this.col().accentInk)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(this.col().accentWeak)
+                .borderRadius(6)
+                .margin({ left: 6 })
+                .flexShrink(0)
+            } else if (this.getSubBawuRole(sub) === 1) {
+              Text('吧主')
+                .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+                .fontColor(this.col().accentInk)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(this.col().accentWeak)
+                .borderRadius(6)
                 .margin({ left: 6 })
                 .flexShrink(0)
             }
-            Text(this.subFloorLabel(index))
-              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-              .fontColor(this.col().accentInk)
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .backgroundColor(this.col().accentWeak)
-              .borderRadius(5)
-              .margin({ left: 6 })
-              .flexShrink(0)
-            if (this.getLevel(sub.author as Dict) > 0) {
-              Text('Lv.' + this.getLevel(sub.author as Dict))
-                .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
-                .fontColor(lumenLevelFg(this.getLevel(sub.author as Dict), this.isDark))
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .backgroundColor(lumenLevelBg(this.getLevel(sub.author as Dict), this.isDark))
-                .borderRadius(9)
+            if (this.subAuthorLevel(sub) > 0) {
+              Text('Lv.' + this.subAuthorLevel(sub))
+                .fontFamily(this.appFontFamily).fontSize(this.ty().micro).fontWeight(FontWeight.Medium)
+                .fontColor(lumenLevelFg(this.subAuthorLevel(sub), this.isDark))
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(lumenLevelBg(this.subAuthorLevel(sub), this.isDark))
+                .borderRadius(6)
                 .margin({ left: 5 })
                 .flexShrink(0)
             }
@@ -1350,30 +1367,37 @@ struct SubPostsPage {
             }
             .alignItems(VerticalAlign.Center)
             .margin({ left: 8 })
+            .flexShrink(0)
             .onClick(() => { void this.agreeSubPost(this.subPid(sub)); }, 12)
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)
 
-          // 时间（+ IP）固定在昵称下方一行
-          if (this.formatSubTime(Number(sub.createTime || sub.create_time || sub.time || 0)).length > 0 || this.resolvePostIp(sub).length > 0) {
-            Row() {
-              if (this.formatSubTime(Number(sub.createTime || sub.create_time || sub.time || 0)).length > 0) {
-                Text(this.formatSubTime(Number(sub.createTime || sub.create_time || sub.time || 0)))
-                  .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
-                  .fontColor(this.col().ink3)
-              }
-              if (this.resolvePostIp(sub).length > 0) {
-                Text(this.resolvePostIp(sub))
-                  .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
-                  .fontColor(this.col().ink3)
-                  .margin({ left: 8 })
-              }
+          // 时间 · 楼层号 · IP 固定在昵称下方一行
+          Row() {
+            if (this.formatSubTime(Number(sub.createTime || sub.create_time || sub.time || 0)).length > 0) {
+              Text(this.formatSubTime(Number(sub.createTime || sub.create_time || sub.time || 0)))
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.col().ink3)
             }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-            .margin({ top: 2 })
+            Text(this.subFloorLabel(index))
+              .fontFamily(this.appFontFamily).fontSize(this.ty().micro)
+              .fontColor(this.col().accentInk)
+              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .backgroundColor(this.col().accentWeak)
+              .borderRadius(5)
+              .margin({ left: 6 })
+              .maxLines(1)
+            if (this.resolvePostIp(sub).length > 0) {
+              Text(this.resolvePostIp(sub))
+                .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
+                .fontColor(this.col().ink3)
+                .margin({ left: 8 })
+            }
           }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ top: 2 })
 
           // 回复对象：楼主/层主已上移到昵称行
           if (this.replyNameOf(sub).length > 0) {
@@ -1508,7 +1532,7 @@ struct SubPostsPage {
           }
         }
         .width('100%')
-        .padding(14)
+        .padding({ left: 14, right: 14, top: 14, bottom: 14 })
         .backgroundColor(this.col().surface)
         .borderRadius(18)
       }
@@ -1889,25 +1913,30 @@ struct SubPostsPage {
     return '';
   }
 
-  private getLevelColor(level: number): string {
-    if (level <= 0) return '#999999';
-    if (level <= 3) return '#999999';
-    if (level <= 6) return '#4CAF50';
-    if (level <= 9) return '#4477E0';
-    if (level <= 12) return '#9C27B0';
-    if (level <= 15) return '#FF6B35';
-    return '#E53935';
-  }
-
   private getAuthorPortrait(sub: Dict): string {
     const a = sub.author as Dict;
     if (a?.portrait) return String(a.portrait);
+    const uid = this.authorUid(sub);
+    if (uid > 0 && this._userMap.has(uid)) {
+      const u = this._userMap.get(uid) as Dict;
+      if (u.portrait) return String(u.portrait);
+    }
+    return '';
+  }
+
+  /** 子回复昵称：author.name → 扁平 author_name → user_list 兜底，昵称和胶囊要一起出现 */
+  private subAuthorName(sub: Dict): string {
+    if (!sub) return '';
+    const a = sub.author as Dict;
     if (a) {
-      const uid = Number(a.id || 0);
-      if (uid > 0 && this._userMap.has(uid)) {
-        const u = this._userMap.get(uid) as Dict;
-        if (u.portrait) return String(u.portrait);
-      }
+      const name = String(a.nameShow || a.name_show || a.name || '');
+      if (name.length > 0) return name;
+    }
+    if (sub.author_name) return String(sub.author_name);
+    const uid = this.authorUid(sub);
+    if (uid > 0 && this._userMap.has(uid)) {
+      const u = this._userMap.get(uid) as Dict;
+      return String(u.nameShow || u.name_show || u.name || '');
     }
     return '';
   }
@@ -1920,6 +1949,49 @@ struct SubPostsPage {
   private getAuthorId(author: Dict): number {
     if (!author) return 0;
     return Number(author.id || 0);
+  }
+
+  /**
+   * 取一条楼层/子回复的作者 uid。
+   * 贴吧回包里作者 id 可能出现在 author_id / authorId / author.id / author.user_id 四个位置，
+   * 只认 author.id 会让「楼主 / 层主」胶囊整片消失（用户反馈的问题），这里统一兜住。
+   */
+  private authorUid(p: Dict): number {
+    if (!p) return 0;
+    const flat = Number(p.author_id || p.authorId || 0);
+    if (flat > 0) return flat;
+    const a = p.author as Dict;
+    if (a) {
+      const id = Number(a.id || a.user_id || a.userId || 0);
+      if (id > 0) return id;
+    }
+    return 0;
+  }
+
+  /** 子回复等级：author.level_id → 扁平 level_id/author_level → user_list 兜底 */
+  private subAuthorLevel(sub: Dict): number {
+    if (!sub) return 0;
+    const a = sub.author as Dict;
+    if (a) {
+      const lv = Number(a.level_id || (a.user_growth as Dict)?.level_id || 0);
+      if (lv > 0) return lv;
+    }
+    const direct = Number(sub.level_id || sub.author_level || 0);
+    if (direct > 0) return direct;
+    const uid = this.authorUid(sub);
+    if (uid > 0 && this._userMap.has(uid)) {
+      const u = this._userMap.get(uid) as Dict;
+      return Number(u.level_id || (u.user_growth as Dict)?.level_id || 0);
+    }
+    return 0;
+  }
+
+  /** 层主 uid：loadSubPosts 算过就用，没算到就现场从父楼兜底，保证「层主」胶囊一定判得出来 */
+  private floorOwnerUid(): number {
+    if (this.floorOwnerId > 0) return this.floorOwnerId;
+    const p: Dict | null = this.parentPost;
+    if (!p) return 0;
+    return this.authorUid(p);
   }
 
   private resolvePostIp(p: Dict): string {
@@ -1942,11 +2014,20 @@ struct SubPostsPage {
 
   private getSubBawuRole(sub: Dict): number {
     const author = sub.author as Dict;
-    if (!author || typeof author !== 'object') return 0;
-    const bazhu = Number(author.is_bazhu || author.isBazhu || 0);
-    const bawu = Number(author.is_bawu || author.isBawu || 0);
-    if (bazhu === 1) return 1;
-    if (bawu === 1) return String(author.bawu_type || '') === 'manager' ? 1 : 2;
+    if (author && typeof author === 'object') {
+      const bazhu = Number(author.is_bazhu || author.isBazhu || 0);
+      const bawu = Number(author.is_bawu || author.isBawu || 0);
+      if (bazhu === 1) return 1;
+      if (bawu === 1) return String(author.bawu_type || '') === 'manager' ? 1 : 2;
+    }
+    const uid = this.authorUid(sub);
+    if (uid > 0 && this._userMap.has(uid)) {
+      const u = this._userMap.get(uid) as Dict;
+      const bazhu = Number(u.is_bazhu || u.isBazhu || 0);
+      const bawu = Number(u.is_bawu || u.isBawu || 0);
+      if (bazhu === 1) return 1;
+      if (bawu === 1) return String(u.bawu_type || '') === 'manager' ? 1 : 2;
+    }
     return 0;
   }
 

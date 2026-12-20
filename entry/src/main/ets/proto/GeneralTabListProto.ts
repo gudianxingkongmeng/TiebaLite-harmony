@@ -157,6 +157,7 @@ function decodeThread(reader: ProtoReader, users: Map<string, Dict>, forumName: 
   let createTime: number = 0;
   let agreeNum: number = 0;
   let disagreeNum: number = 0;
+  let shareNum: number = 0;
   let hotNum: number = 0;
   let isTop: number = 0;
   let isGood: number = 0;
@@ -232,6 +233,10 @@ function decodeThread(reader: ProtoReader, users: Map<string, Dict>, forumName: 
         }
         break;
       }
+      case 135: {  // share_num（ThreadInfo.share_num=135）
+        shareNum = reader.readVarint();
+        break;
+      }
       case 182:  // hot_num
         hotNum = reader.readVarint();
         break;
@@ -266,6 +271,8 @@ function decodeThread(reader: ProtoReader, users: Map<string, Dict>, forumName: 
   thread['agree'] = { agreeNum: agreeNum, disagreeNum: disagreeNum };
   thread['agreeNum'] = agreeNum;
   thread['agree_num'] = agreeNum;
+  thread['shareNum'] = shareNum;
+  thread['share_num'] = shareNum;
   thread['hotNum'] = hotNum;
   thread['hot_num'] = hotNum;
   thread['forumName'] = forumName;

@@ -3,6 +3,7 @@ import ITiebaApi, { ApiCallback } from '../ITiebaApi';
 import { HttpClient } from '../../network/HttpClient';
 import { API_BASE_URLS, ClientVersion, PARAM, HEADER } from '../../network/HttpConstants';
 import { URLS, PROTO_CMDS, API_CLIENT_VERSIONS } from '../ApiConstants';
+import { signedGet } from '../SignUtil';
 import AccountManager from '../../auth/AccountManager';
 import DeviceFingerprint from '../../device/DeviceFingerprint';
 import { ProtoWriter, ProtoReader } from '../../../proto/ProtoWire';
@@ -760,16 +761,36 @@ export default class MixedTiebaApiImpl implements ITiebaApi {
     }, callback);
   }
 
-  getSquareForums(className: string, page: number, callback: ApiCallback<Dict>): void {
-    // 与 TiebaArk 一致：GET /c/f/forum/getForumSquare，JSON 回包
-    // （class_name + second_class_name + pn + rn，回包给 forum_info / page_structure / second_class_list）
-    this.http.get(API_BASE_URLS.PROTOBUF_TIEBA, URLS.GET_FORUM_SQUARE, {
-      class_name: className,
-      second_class_name: '全部',
+  getSquareForums(className: string, page: number, callback: ApiCallback<Dict>, secondClassName?: string): void {
+    // 分类找吧：GET /c/f/forum/getForumSquare（JSON 回包）
+    // （class_name + second_class_name + pn + rn → forum_info / page_structure / second_class_list / page）
+    // 实测：不带 sign 时服务端直接给 error_code=102「未知错误」；带 sign（22.10.1.0）才返回吧列表，
+    // 且 class_name 必须是服务端 page_structure 里的名字（推荐/热门/黑马/游戏/地区…），旧的中文分类名（娱乐明星等）拿不到吧。
+    const params: Record<string, string> = {
+      class_name: className.length > 0 ? className : '热门',
+      second_class_name: secondClassName && secondClassName.length > 0 ? secondClassName : '全部',
       pn: String(page),
       rn: '20'
-    }).then(resp => this.finishJson(resp.data as Dict, callback))
+    };
+    signedGet(API_BASE_URLS.PROTOBUF_TIEBA, URLS.GET_FORUM_SQUARE, params)
+      .then((data: Dict) => {
+        if (this.hasSquarePayload(data)) {
+          this.finishJson(data, callback);
+          return;
+        }
+        const code = data['error_code'];
+        console.info('TiebaLite: square 无吧列表 cls=' + params['class_name']
+          + ' error_code=' + String(code) + ' error_msg=' + String(data['error_msg'] || ''));
+        callback.onError(Number(code || -1) || -1, String(data['error_msg'] || 'square empty'));
+      })
       .catch((err: Error) => callback.onError(-1, err.message || String(err)));
+  }
+
+  /** 吧广场是否真的拿到了吧列表（服务端空壳只有 error_code/logid） */
+  private hasSquarePayload(data: Dict): boolean {
+    if (!data || typeof data !== 'object') return false;
+    const inner: Dict = (data['data'] as Dict) || data;
+    return firstArray(inner, ['forum_info', 'forumInfo', 'forum_list', 'list']).length > 0;
   }
 
   getHistoryForum(history: string, callback: ApiCallback<Dict>): void {

@@ -20,7 +20,8 @@ import ForumRepository from '../core/repository/ForumRepository';
 import SignInService from '../service/SignInService';
 import Avatar from '../components/Avatar';
 import { Dict } from '../core/types/Dict';
-import { HdsTabs, HdsTabsController, HdsTabsFloatingStyle, hdsMaterial, SystemMaterialParams } from '@kit.UIDesignKit';
+import { HdsTabs, HdsTabsController, HdsTabsFloatingStyle, hdsMaterial, SystemMaterialParams, HdsAnimationMode } from '@kit.UIDesignKit';
+import { resetNavBarAutoHide } from '../core/utils/NavBarAutoHide';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { LumenBreakpoint, LumenDetailPane, LumenLayout, LumenRail, LumenSidebar, LumenTitleBar } from '../components/lumen/ResponsiveShell';
 import { Lumen } from '../core/theme/LumenTokens';
@@ -61,6 +62,10 @@ struct Index {
   private liquidAnimToken: number = 0;
   private glowAnimToken: number = 0;
   @StorageProp('_deepLinkIntent') @Watch('onDeepLinkChanged') deepLinkIntent: string = '';
+  /** 四个主 tab 上滑收起 / 下拉恢复悬浮底栏（由 NavBarAutoHide 写入，四个页面各自触发） */
+  @StorageLink('navBarHidden') @Watch('onNavBarHiddenChanged') navBarHidden: boolean = false;
+  /** 底栏当前实际可见性，避免重复播放入场/收起动画 */
+  private navBarVisible: boolean = true;
   @State showClipLinkDialog: boolean = false;
   @State clipLinkType: string = 'thread';
   @State clipLinkTitle: string = '';
@@ -143,7 +148,36 @@ struct Index {
     this.updateSystemBarColors(this.primaryColor);
   }
 
+  /** 四个 tab 的上滑收起 / 下拉恢复：直接播 HdsTabs 自带的收起、展开动画 */
+  onNavBarHiddenChanged(): void {
+    this.applyNavBarVisibility(!this.navBarHidden);
+  }
+
+  private applyNavBarVisibility(visible: boolean): void {
+    if (this.navBarVisible === visible) return;
+    this.navBarVisible = visible;
+    // 平板 / 桌面走侧边栏导航，本来就没有底栏可收
+    if (!LumenLayout.usesTabBar(this.breakpoint())) return;
+    try {
+      if (visible) {
+        this.tabsController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
+      } else {
+        this.tabsController.applyHideAnimation(HdsAnimationMode.SCROLL_ANIMATION);
+      }
+    } catch (e) {
+      console.warn('TiebaLite: navBar visibility animation failed ' + JSON.stringify(e));
+    }
+  }
+
+  /** 切 tab / 回到本页：清空滚动累计位移并立即把底栏放回来 */
+  private restoreNavBar(): void {
+    resetNavBarAutoHide();
+    this.navBarHidden = false;
+    this.applyNavBarVisibility(true);
+  }
+
   onPageShow(): void {
+    this.restoreNavBar();
     AppStorage.SetOrCreate('previewActiveId', '');
     AppStorage.SetOrCreate('previewActiveVisible', false);
     const t = AppStorage.get<number>('previewClaimTick') || 0;
@@ -302,6 +336,8 @@ struct Index {
     const fromX = this.getTabCenterX(this.currentTab);
     this.resetPreviewState();
     this.clearSplitDetail();
+    // 切 tab 强制恢复底栏，避免新页面一开始就少一条导航
+    this.restoreNavBar();
     if (this.reduceEffects) {
       this.currentTab = index;
       this.updateIndicator();
@@ -540,6 +576,7 @@ struct Index {
     }
     this.currentTab = index;
     this.resetPreviewState();
+    this.restoreNavBar();
   }
 
   /** 底栏随断点变形：手机 16 边距、宽屏手机 420 居中、fold 328；平板/2in1 高度归零 */
@@ -697,8 +734,10 @@ struct Index {
               .onAction((event?: GestureEvent) => {
                 if (event && event.offsetX < 0 && this.currentTab < this.tabs.length - 1) {
                   this.currentTab = this.currentTab + 1;
+                  this.restoreNavBar();
                 } else if (event && event.offsetX > 0 && this.currentTab > 0) {
                   this.currentTab = this.currentTab - 1;
+                  this.restoreNavBar();
                 }
               })
           )
@@ -805,6 +844,7 @@ struct Index {
       const fromX = this.getTabCenterX(this.currentTab);
       this.currentTab = 0;
       this.updateIndicator();
+      this.restoreNavBar();
       if (!this.reduceEffects) {
         this.liquidAnimToken++;
         this.glowAnimToken++;
