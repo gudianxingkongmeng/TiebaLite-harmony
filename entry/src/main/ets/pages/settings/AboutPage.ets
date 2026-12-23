@@ -7,6 +7,7 @@ import pasteboard from '@ohos.pasteboard';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { HdsNavDestination } from '@kit.UIDesignKit';
 import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import { appIconFile } from '../../core/theme/AppIcons';
 import {
   LumenSectionLabel,
   LumenGroup,
@@ -16,11 +17,11 @@ import {
 } from '../../components/lumen/LumenSettingsKit';
 
 // 版本号统一取自 AppScope/app.json5 生成的 BuildProfile，避免和安装包里的实际版本脱节
-const APP_VERSION = '4.6.1';
-const APP_VERSION_CODE = '390991';
+const APP_VERSION = '4.6.2';
+const APP_VERSION_CODE = '390992';
 // 构建日期：记录打包发布的那一天，是常量而非运行时的当前日期。
 // 之前用 new Date() 导致每次打开关于页显示的都是"今天"。
-const APP_BUILD_DATE = '2026-12-21';
+const APP_BUILD_DATE = '2026-12-23';
 const GITHUB_URL = 'https://github.com/gudianxingkongmeng/TiebaLite-harmony';
 
 @Entry
@@ -29,6 +30,7 @@ struct AboutPage {
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('primaryColor') primaryColor: string = '#4477E0';
   @StorageLink('appFontFamily') appFontFamily: string = '';
+  @StorageLink('appIconIndex') appIconIndex: number = 0;
   @State topInset: number = 24;
   @State bottomInset: number = 0;
   @State buildDate: string = '';
@@ -94,16 +96,11 @@ struct AboutPage {
   @Builder
   private Brand() {
     Column() {
-      Stack() {
-        Image($r('app.media.ic_tieba_logo'))
-          .width(40)
-          .height(40)
-          .fillColor(lumenPal(this.isDark).accent)
-      }
-      .width(72)
-      .height(72)
-      .backgroundColor(lumenPal(this.isDark).accentWeak)
-      .borderRadius(20)
+      Image($rawfile(appIconFile(this.appIconIndex)))
+        .width(72)
+        .height(72)
+        .borderRadius(16)
+        .interpolation(ImageInterpolation.High)
 
       Text('贴吧 Lite')
         .fontFamily(this.appFontFamily)

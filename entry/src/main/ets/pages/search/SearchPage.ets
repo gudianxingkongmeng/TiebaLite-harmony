@@ -12,7 +12,7 @@ import BackToTopButton from '../../components/BackToTopButton';
 import NetworkImage from '../../components/Images';
 import { LumenStatePanel, LumenGlassSegmented, lumenAlpha, lumenOf, LumenColors } from '../../components/lumen/LumenKit';
 import { Dict } from '../../core/types/Dict';
-import { getStr, getNum, buildPortraitUrl, pageBg } from '../../core/utils/DataHelper';
+import { getStr, getNum, buildPortraitUrl, pageBg, scrollerYOffset } from '../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { HdsNavDestination } from '@kit.UIDesignKit';
 import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
@@ -47,8 +47,18 @@ struct SearchPage {
   @State searchHasMore: boolean = true;
   @State searchLoadingMore: boolean = false;
   @State scrollTop: number = 0;
-  private resultScroller: Scroller = new Scroller();
+  /** 贴吧 / 帖子 / 用户 三个结果页各自一个 List，左右滑动互不干扰滚动位置。 */
+  private forumScroller: Scroller = new Scroller();
+  private threadScroller: Scroller = new Scroller();
+  private userScroller: Scroller = new Scroller();
   private historyScroller: Scroller = new Scroller();
+
+  /** 当前 tab 的结果列表滚动容器（回顶按钮 / HDS 顶栏模糊都按它算）。 */
+  private curResultScroller(): Scroller {
+    if (this.selectedTab === 0) return this.forumScroller;
+    if (this.selectedTab === 2) return this.userScroller;
+    return this.threadScroller;
+  }
   private repo: SearchRepository = SearchRepository.getInstance();
   private topicRepo: HotTopicRepository = HotTopicRepository.getInstance();
   private suggestionTimeoutId: number = -1;
@@ -524,25 +534,51 @@ struct SearchPage {
       } else {
         this.threadResultList()
       }
-    } else if (this.selectedTab === 0) {
-      if (this.forumResults.length === 0) {
-        this.emptyResult()
-      } else {
-        this.forumResultList()
-      }
-    } else if (this.selectedTab === 1) {
-      if (this.threadResults.length === 0) {
-        this.emptyResult()
-      } else {
-        this.threadResultList()
-      }
     } else {
-      if (this.userResults.length === 0) {
-        this.emptyResult()
-      } else {
-        this.userResultList()
+      // 贴吧 / 帖子 / 用户：三个结果页放进 Swiper，左右滑动和点 tab 走同一套状态（selectedTab）
+      Swiper() {
+        Column() {
+          if (this.forumResults.length === 0) {
+            this.emptyResult()
+          } else {
+            this.forumResultList()
+          }
+        }
+        .width('100%').height('100%')
+
+        Column() {
+          if (this.threadResults.length === 0) {
+            this.emptyResult()
+          } else {
+            this.threadResultList()
+          }
+        }
+        .width('100%').height('100%')
+
+        Column() {
+          if (this.userResults.length === 0) {
+            this.emptyResult()
+          } else {
+            this.userResultList()
+          }
+        }
+        .width('100%').height('100%')
       }
+      .width('100%').layoutWeight(1)
+      .index(this.selectedTab)
+      .indicator(false)
+      .loop(false)
+      .onChange((index: number): void => { this.onResultTabChange(index); })
     }
+  }
+
+  /** 左右滑动到位后沿用原有 tab 切换逻辑（保活 / 补齐该 tab 的数据）。 */
+  private onResultTabChange(index: number): void {
+    console.info('TiebaLite: [searchTab] idx=' + index + ' sel=' + this.selectedTab);
+    if (index === this.selectedTab) return;
+    this.switchTab(index);
+    // 刚滑到的结果页 List 可能还没挂上 Scroller（currentOffset() 返回 undefined），用安全取值
+    this.scrollTop = scrollerYOffset(this.curResultScroller());
   }
 
   @Builder
@@ -569,7 +605,7 @@ struct SearchPage {
 
   @Builder
   private forumResultList() {
-    List({ scroller: this.resultScroller }) {
+    List({ scroller: this.forumScroller }) {
       ForEach(this.forumResults, (item: Dict) => {
         ListItem() {
           Row() {
@@ -609,12 +645,12 @@ struct SearchPage {
     .width('100%').layoutWeight(1).scrollBar(BarState.Off)
     .padding({ left: 16, right: 16 })
     .edgeEffect(EdgeEffect.None)
-    .onDidScroll(() => { this.scrollTop = this.resultScroller.currentOffset().yOffset; })
+    .onDidScroll(() => { this.scrollTop = this.forumScroller.currentOffset().yOffset; })
   }
 
   @Builder
   private threadResultList() {
-    List({ scroller: this.resultScroller }) {
+    List({ scroller: this.threadScroller }) {
       ForEach(this.threadResults, (item: Dict) => {
         ListItem() {
           this.threadRow(item)
@@ -640,13 +676,13 @@ struct SearchPage {
     .width('100%').layoutWeight(1).scrollBar(BarState.Off)
     .padding({ left: 16, right: 16 })
     .edgeEffect(EdgeEffect.None)
-    .onDidScroll(() => { this.scrollTop = this.resultScroller.currentOffset().yOffset; })
+    .onDidScroll(() => { this.scrollTop = this.threadScroller.currentOffset().yOffset; })
     .onReachEnd(() => { void this.loadMoreThreads(); })
   }
 
   @Builder
   private userResultList() {
-    List({ scroller: this.resultScroller }) {
+    List({ scroller: this.userScroller }) {
       ForEach(this.userResults, (item: Dict) => {
         ListItem() {
           Row() {
@@ -684,7 +720,7 @@ struct SearchPage {
     .width('100%').layoutWeight(1).scrollBar(BarState.Off)
     .padding({ left: 16, right: 16 })
     .edgeEffect(EdgeEffect.None)
-    .onDidScroll(() => { this.scrollTop = this.resultScroller.currentOffset().yOffset; })
+    .onDidScroll(() => { this.scrollTop = this.userScroller.currentOffset().yOffset; })
   }
 
   @Builder
@@ -772,7 +808,7 @@ struct SearchPage {
         Column().width('100%').height('100%').backgroundColor(this.c().bg)
 
         Column() {
-          Blank().height(88 + this.topInset)
+          Blank().height(56 + this.topInset)
           this.searchField()
           if (this.isForumSearch) {
             this.forumFilters()
@@ -793,7 +829,7 @@ struct SearchPage {
 
         BackToTopButton({
           scrollTop: $scrollTop,
-          onTopClick: (): void => { this.resultScroller.scrollEdge(Edge.Top); }
+          onTopClick: (): void => { this.curResultScroller().scrollEdge(Edge.Top); }
         })
       }
       .width('100%').height('100%')
@@ -809,7 +845,7 @@ struct SearchPage {
       style: hdsTitleBarStyle(this.isDark),
       avoidLayoutSafeArea: true
     })
-    .bindToScrollable([this.resultScroller, this.historyScroller])
+    .bindToScrollable([this.forumScroller, this.threadScroller, this.userScroller, this.historyScroller])
   }
 
   onBackPress(): boolean {

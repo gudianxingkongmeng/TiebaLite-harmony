@@ -10,6 +10,10 @@ import { DarkMode } from '../../core/theme/ThemeConfig';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { HdsNavDestination } from '@kit.UIDesignKit';
 import { hdsTitleBarStyle } from '../../core/theme/HdsTheme';
+import { APP_ICONS, AppIconOption, appIconFile, appIconOption } from '../../core/theme/AppIcons';
+import { AlternateIconService } from '../../core/theme/AlternateIconService';
+import promptAction from '@ohos.promptAction';
+import fs from '@ohos.file.fs';
 import {
   LumenSectionLabel,
   LumenGroup,
@@ -17,6 +21,7 @@ import {
   LumenNavRow,
   LumenToggleRow,
   LumenNote,
+  LumenButtonRow,
   lumenPal
 } from '../../components/lumen/LumenSettingsKit';
 
@@ -55,6 +60,13 @@ struct AppThemePage {
   @StorageLink('darkMode') darkMode: number = 0;
   @StorageLink('isAmoled') isAmoled: boolean = false;
   @StorageLink('appFontFamily') appFontFamily: string = '';
+  @StorageLink('appIconIndex') @Watch('onIconChange') appIconIndex: number = 0;
+  /** 桌面上当前真正生效的备选图标名（'default_icon' / 'icon_1'..'icon_5'，系统默认时为空串），以系统为准。 */
+  @State activeIconName: string = '';
+  /** 系统能力：API < 26 时整行置灰。 */
+  @State iconSupported: boolean = true;
+  /** 切换进行中，防连点。 */
+  @State iconChanging: boolean = false;
   @State themes: ThemeDefinition[] = BUILTIN_THEMES;
   @State selectedIndex: number = 0;
   @State previewColor: string = '#4477E0';
@@ -80,6 +92,40 @@ struct AppThemePage {
     this.previewColor = config.customColor.length > 0 ? config.customColor : BUILTIN_THEMES[this.selectedIndex].swatch;
     this.hexInput = this.previewColor;
     this.rgbFromHex(this.previewColor);
+    this.iconSupported = AlternateIconService.supported;
+    void this.refreshActiveIcon();
+  }
+
+  /** 进页面读一次系统侧的当前图标（不读 Preferences 判桌面状态）。 */
+  private async refreshActiveIcon(): Promise<void> {
+    if (!this.iconSupported) {
+      this.activeIconName = '';
+      return;
+    }
+    try {
+      this.activeIconName = await AlternateIconService.getCurrent();
+    } catch (e) {
+      this.activeIconName = '';
+    }
+    // 系统侧若被改过（例如在系统设置里换过），把它同步回 App 内展示/导出的选择。
+    const active: number = this.iconIndexForName(this.activeIconName);
+    if (active >= 0 && active !== this.appIconIndex) {
+      this.appIconIndex = active;
+      await this.themeProvider.setAppIconIndex(active);
+    }
+  }
+
+  private iconIndexForName(name: string): number {
+    // 系统默认（无备选图标）就是第 0 个选项「默认」。
+    if (name.length === 0) {
+      return 0;
+    }
+    for (let i = 0; i < APP_ICONS.length; i++) {
+      if (AlternateIconService.iconName(APP_ICONS[i].index) === name) {
+        return APP_ICONS[i].index;
+      }
+    }
+    return -1;
   }
 
   onIsDarkChange(): void {
@@ -90,8 +136,14 @@ struct AppThemePage {
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
   }
 
+  onIconChange(): void {
+    // 只影响本页选中态与关于页展示，不涉及状态栏，无需额外处理。
+  }
+
   onPageShow(): void {
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, lumenPal(this.isDark).bg);
+    this.iconSupported = AlternateIconService.supported;
+    void this.refreshActiveIcon();
   }
 
   private appearanceIndex(): number {
@@ -215,6 +267,155 @@ struct AppThemePage {
     }
   }
 
+  @Builder
+  private appIconCell(item: AppIconOption) {
+    Column() {
+      Stack() {
+        Image($rawfile(item.file))
+          .width(48)
+          .height(48)
+          .borderRadius(11)
+          .interpolation(ImageInterpolation.High)
+      }
+      .padding(2)
+      .borderRadius(15)
+      .border({
+        width: 2,
+        color: this.isActiveIcon(item.index) ? lumenPal(this.isDark).accent : '#00000000'
+      })
+
+      Text(item.name)
+        .fontFamily(this.appFontFamily)
+        .fontSize(11)
+        .fontWeight(this.isActiveIcon(item.index) ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(this.isActiveIcon(item.index) ? lumenPal(this.isDark).accentInk : lumenPal(this.isDark).ink3)
+        .maxLines(1)
+        .margin({ top: 7 })
+    }
+    .width(64)
+    .onClick(() => {
+      void this.selectAppIcon(item.index);
+    })
+  }
+
+  /** 该格是否就是桌面上当前生效的图标（系统默认也认作第 0 个选项「默认」）。 */
+  private isActiveIcon(index: number): boolean {
+    if (this.activeIconName.length === 0) {
+      return index === 0;
+    }
+    return this.activeIconName === AlternateIconService.iconName(index);
+  }
+
+  /** 选择器副标题：能力不足时说明原因，否则报当前生效的图标。 */
+  private iconStatusText(): string {
+    if (!this.iconSupported) {
+      return '需系统 API 26 及以上';
+    }
+    const active: number = this.iconIndexForName(this.activeIconName);
+    if (active >= 0) {
+      return '当前桌面图标：' + appIconOption(active).name;
+    }
+    return '当前桌面图标：默认（安装包自带图标）';
+  }
+
+  @Builder
+  private appIconSection() {
+    LumenSectionLabel({ isDark: this.isDark, title: '应用图标', fontFamily: this.appFontFamily })
+    LumenGroup({ isDark: this.isDark }) {
+      Column() {
+        Scroll() {
+          Row() {
+            ForEach(APP_ICONS, (item: AppIconOption) => {
+              this.appIconCell(item)
+            }, (item: AppIconOption) => item.file)
+          }
+          .width(APP_ICONS.length * 64)
+          .height(80)
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .align(Alignment.Start)
+
+        Text(this.iconStatusText())
+          .fontFamily(this.appFontFamily)
+          .fontSize(11.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(lumenPal(this.isDark).ink2)
+          .width('100%')
+          .margin({ top: 10 })
+          .padding({ left: 2, right: 2 })
+
+        Text(appIconOption(this.appIconIndex).note)
+          .fontFamily(this.appFontFamily)
+          .fontSize(11.5)
+          .fontColor(lumenPal(this.isDark).ink3)
+          .width('100%')
+          .margin({ top: 4 })
+          .padding({ left: 2, right: 2 })
+      }
+      .width('100%')
+      .padding({ left: 8, right: 8, top: 14, bottom: 14 })
+      .alignItems(HorizontalAlign.Start)
+      .opacity(this.iconSupported ? 1 : 0.4)
+    }
+  }
+
+  /**
+   * 点选图标：真正调系统接口换桌面图标；
+   * 同时记住所选，供 App 内展示与「导出 PNG」兜底。
+   */
+  private async selectAppIcon(index: number): Promise<void> {
+    if (!this.iconSupported) {
+      promptAction.showToast({ message: '需系统 API 26 及以上，当前系统不支持切换桌面图标', duration: 3000 });
+      return;
+    }
+    if (this.iconChanging) {
+      return;
+    }
+    const name: string = AlternateIconService.iconName(index);
+    this.appIconIndex = index;
+    await this.themeProvider.setAppIconIndex(index);
+    this.iconChanging = true;
+    try {
+      const ok: boolean = await AlternateIconService.set(name);
+      if (ok) {
+        this.activeIconName = name;
+        promptAction.showToast({ message: '桌面图标已更新（若未变，回桌面稍候）', duration: 3000 });
+      } else {
+        await this.refreshActiveIcon();
+        promptAction.showToast({ message: '图标切换失败，请重试', duration: 3000 });
+      }
+    } catch (e) {
+      await this.refreshActiveIcon();
+      promptAction.showToast({ message: '图标切换失败，请重试', duration: 3000 });
+    } finally {
+      this.iconChanging = false;
+    }
+  }
+
+  /**
+   * 把所选图标写到应用沙箱 filesDir，方便自己取出来换安装包里的 app_icon.png。
+   * 桌面图标本身在安装时就被 AppScope 的 app_icon.png 钉死，运行时改不了。
+   */
+  private exportAppIcon(): void {
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const file = appIconFile(this.appIconIndex);
+    const fileName = 'tieba-lite-icon-' + this.appIconIndex + '.png';
+    try {
+      const bytes: Uint8Array = ctx.resourceManager.getRawFileContentSync(file);
+      const path: string = ctx.filesDir + '/' + fileName;
+      const fsFile = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+      fs.writeSync(fsFile.fd, bytes.buffer as ArrayBuffer);
+      fs.closeSync(fsFile);
+      console.info('TiebaLite: exportIcon ok ' + path + ' bytes=' + bytes.length);
+      promptAction.showToast({ message: '已导出到 ' + path, duration: 5000 });
+    } catch (e) {
+      console.error('TiebaLite: exportIcon failed ' + JSON.stringify(e));
+      promptAction.showToast({ message: '导出失败：' + JSON.stringify(e), duration: 4000 });
+    }
+  }
+
   build() {
     HdsNavDestination() {
       Stack() {
@@ -308,6 +509,25 @@ struct AppThemePage {
                 fontFamily: this.appFontFamily,
                 text: '深色会保留青瓷色相，不做简单反色；开关、链接与选中态共用同一强调色。'
               })
+
+              this.appIconSection()
+              LumenNote({
+                isDark: this.isDark,
+                fontFamily: this.appFontFamily,
+                text: '六枚图标可左右滑动查看，默认那一枚就是安装包自带的图标。' +
+                  '点选即换桌面图标，系统 API 26 起可用；切换后桌面刷新有几秒延迟。' +
+                  '低版本系统只能保留 App 内展示，可用下面的按钮导出 PNG 重新打包。'
+              })
+              LumenButtonRow({
+                isDark: this.isDark,
+                label: '导出所选图标（PNG 512）',
+                kind: 'accent',
+                fontFamily: this.appFontFamily,
+                onTap: () => {
+                  this.exportAppIcon();
+                }
+              })
+              .margin({ top: 10 })
 
               Blank().height(76 + this.bottomInset)
             }

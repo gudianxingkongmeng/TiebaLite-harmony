@@ -2,6 +2,7 @@ import { ThemeConfig, DarkMode } from './ThemeConfig';
 import { BUILTIN_THEMES, ThemeColors } from './ThemeColors';
 import { generateVariantScheme, ColorTriple } from './ThemeVariant';
 import PreferencesManager from '../storage/PreferencesManager';
+import { clampIconIndex } from './AppIcons';
 
 export default class ThemeProvider {
   private static instance: ThemeProvider;
@@ -42,6 +43,7 @@ export default class ThemeProvider {
     this.config.customFontIndex = await prefs.getInt('custom_font', 0);
     this.config.customColor = await prefs.getString('custom_color', '');
     this.config.customVariant = await prefs.getString('custom_variant', 'fidelity');
+    this.config.appIconIndex = clampIconIndex(await prefs.getInt('app_icon_index', 0));
     this.syncToAppStorage();
   }
 
@@ -160,6 +162,7 @@ export default class ThemeProvider {
     AppStorage.SetOrCreate('hideOnScroll', this.config.hideOnScroll);
     AppStorage.SetOrCreate('customColor', this.config.customColor);
     AppStorage.SetOrCreate('customVariant', this.config.customVariant);
+    AppStorage.SetOrCreate('appIconIndex', this.config.appIconIndex);
   }
 
   async setThemeIndex(idx: number): Promise<void> {
@@ -196,6 +199,14 @@ export default class ThemeProvider {
     this.config.customVariant = variant;
     await PreferencesManager.getInstance().putString('custom_variant', variant);
     this.syncToAppStorage();
+    this.notify();
+  }
+
+  async setAppIconIndex(index: number): Promise<void> {
+    const idx = clampIconIndex(index);
+    this.config.appIconIndex = idx;
+    await PreferencesManager.getInstance().putInt('app_icon_index', idx);
+    AppStorage.SetOrCreate('appIconIndex', idx);
     this.notify();
   }
 }

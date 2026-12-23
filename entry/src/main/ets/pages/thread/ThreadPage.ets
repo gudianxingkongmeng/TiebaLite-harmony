@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import Window from '@ohos.window';
 import { KeyboardAvoidMode } from '@ohos.arkui.UIContext';
 import display from '@ohos.display';
@@ -35,7 +35,7 @@ import GearCycle from '../../components/GearCycle';
 import PullToRefresh from '../../components/PullToRefresh';
 import NetworkImage from '../../components/Images';
 import { Dict } from '../../core/types/Dict';
-import { buildPortraitUrl, getStr, blendWithWhite, blendWithBg, darkenColor, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, KEYBOARD_IME_EXTRA_VP, withAlpha, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur, formatLikeCount } from '../../core/utils/DataHelper';
+import { buildPortraitUrl, getStr, blendWithWhite, blendWithBg, darkenColor, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, KEYBOARD_IME_EXTRA_VP, withAlpha, scrollerYOffset, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarEffect, glassBackdropBlur, formatLikeCount } from '../../core/utils/DataHelper';
 import { decideHeaderAction, HEADER_COLLAPSE_ANIM, HEADER_EXPAND_ANIM } from '../../core/utils/ScrollHeaderHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import BackToTopButton from '../../components/BackToTopButton';
@@ -138,17 +138,24 @@ struct ThreadPage {
   @StorageLink('isDarkTheme') @Watch('onIsDarkChange') isDark: boolean = false;
   @StorageLink('headerAlpha') headerAlpha: number = 25;
   @StorageLink('appFontFamily') appFontFamily: string = '';
-  @StorageProp('hideOnScroll') @Watch('onHideOnScrollChanged') hideOnScroll: boolean = true;
   @State threadId: number = 0;
   @State forumId: number = 0;
   @State forumName: string = '';
   @State forumAvatar: string = '';
-  /** 吧名胶囊是否显示：上滑累计 40vp 收起，下拉累计 8vp 或回顶展开（不再吸顶常驻） */
-  @State forumPillVisible: boolean = true;
-  /** 「只看楼主 / 正序倒序」操作条是否展开（向下滚动显示并常驻，向上快速滚动收起，回顶必显） */
-  @State actionBarVisible: boolean = true;
   /** 上滑后顶部 HDS 渐变模糊。 */
   @State glassOn: boolean = false;
+  /** HDS 顶栏区域效果开关：回顶置 false 保证「静止透明」，滚过 1vp 再交给系统渐变 */
+  @State hdsEffectOn: boolean = true;
+  /** 吧名胶囊：上滑隐藏、下拉或回顶显示（隐藏时高度归 0 + 不可点，不挡标题点击） */
+  @State forumPillVisible: boolean = true;
+  /** 胶囊显隐的滚动锚点：上滑超过 40vp 收起、下拉超过 8vp 展开 */
+  private _pillAnchorY: number = 0;
+  /**
+   * 回复条显隐的滚动累计量（vp，向上滚为正，即 yOffset 增大）。
+   * 方向一变就清零、每次切换完成也清零 —— 所以「上滑收起 → 下拉展开 → 再上滑收起」能无限次重复。
+   */
+  private _barAccumY: number = 0;
+  private _hdsResyncTimer: number = -1;
   @State seeLz: boolean = false;
   @State sortType: number = 0;
 
@@ -197,22 +204,12 @@ struct ThreadPage {
   @State showFixedBar: boolean = false;
   @State showForumBar: boolean = true;
   @State headerH: number = 56;
-  /** 胶囊操作条是否吸顶（内容滚过操作条后显示固定副本） */
-  @State stickyActions: boolean = false;
   /** 顶栏三点打开的本帖操作面板 */
   @State threadMenuShow: boolean = false;
-  /** 吸顶阈值用：正文里操作条在内容坐标系中的顶部偏移 */
-  private _actionsY: number = 0;
   @State showBottomBar: boolean = true;
+  /** 右侧 FAB 两段式菜单：主按钮（chevron_up）向上弹出「楼 / 正倒 / 顶」三颗小圆按钮 */
+  @State fabMenuOpen: boolean = false;
   @State lastScrollY: number = 0;
-  /** 吧名胶囊方向判断用的「同方向累计位移」（vp）：慢速滑动单帧 delta 可能小于阈值，累计后才切换 */
-  private _pillScrollAcc: number = 0;
-  /** 胶囊上次切换时间戳：切换后短暂忽略反向 delta，避免高度收回被 offset clamp 回弹误判成「下拉」 */
-  private _pillToggleTs: number = 0;
-  /** 操作条方向判断用的「同方向累计位移」（vp），策略与吧名胶囊一致，阈值 40vp */
-  private _actionBarAcc: number = 0;
-  /** 操作条上次切换时间戳：收起/展开后短暂忽略回弹 delta，避免来回抖 */
-  private _actionBarToggleTs: number = 0;
   @State replyHint: string = '';
   @State replyPostId: number = 0;
   @State replyUserId: number = 0;
@@ -391,6 +388,7 @@ struct ThreadPage {
     const sv = AppStorage.get<number>('pageShowTick') || 0;
     AppStorage.SetOrCreate('pageShowTick', sv + 1);
     this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
+    this.resyncHdsEffect(scrollerYOffset(this.scroller));
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
     this.bindKeyboardListener();
   }
@@ -523,6 +521,7 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
 
   private closeReplyWindow(): void {
     this.showReply = false;
+    this.showRiskWarning = false;
     this.replyContent = '';
     this.richController.deleteSpans();
     this.selectedImageUris = [];
@@ -901,62 +900,25 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     return !!(acc && this.threadData && Number(this.threadData.authorId || 0) === Number(acc.uid || 0));
   }
 
-  /**
-   * 吸顶位置：HDS 顶栏是浮层（透明 → 滚动模糊），内容从其下方穿过。
-   * 顶栏 + 状态栏约 56 + topInset，操作条吸顶副本压在顶栏下沿。
-   */
-  private stickyPinTop(): number {
-    return Math.max(72, this.topInset + 56);
-  }
+  /** HDS 标题栏高度：stackBuilder 自绘行占满这一条（56vp）。 */
+  private static readonly TITLE_BAR_H: number = 56;
 
-  /** 内容滚过操作条后，显示固定在顶栏下方的副本；滚回来时立即撤掉，不留占位。 */
-  private updateStickyState(offsetY: number): void {
-    if (this.loading || this.error.length > 0 || this._actionsY <= 0) {
-      if (this.stickyActions) this.stickyActions = false;
-      return;
-    }
-    // 内联那行完全越过吸顶线之后再显示副本，避免两条同时出现
-    const show: boolean = offsetY >= this._actionsY - this.stickyPinTop() + 42;
-    if (show !== this.stickyActions) this.stickyActions = show;
+  /**
+   * 正文顶部留白 = 状态栏 + 胶囊下沿 + 6vp 呼吸位。
+   * 吧名胶囊已经画进 HDS 标题栏的 stackBuilder（在渐变模糊材质之上、可点），
+   * 正文里那一整行 46vp（返回 + 胶囊 + 页码）随之删掉。
+   *
+   * 实测（1320×2856，density 3.5）：HDS 标题栏占 y=137..332px（topInset + 56vp），
+   * 页面正文从 y=0 起画；胶囊 34 高在 56 行里居中，所以胶囊下沿 = topInset + 45vp。
+   * 正文从胶囊下沿再留 6vp 开始，卡面上沿正好贴住胶囊，不再多出一截页面底色空白带。
+   * 注意不能直接给 topInset + 6：那样 1F 标题会被胶囊压住（实测标题文字 y=228..436，胶囊在 196..274）。
+   */
+  private contentTopGap(): number {
+    return this.topInset + 45;
   }
 
   private forumLabel(): string {
     return this.forumName.length > 0 ? this.forumName + '吧' : '';
-  }
-
-  /**
-   * 吧名胶囊「原位」位置：顶栏留白下方，内联那行用这个坐标，保持不变。
-   */
-  private forumPillPinTop(): number {
-    return this.topInset + 6;
-  }
-
-  /**
-   * 吧名胶囊「漂浮副本」位置：内联那行滚出视口后补的那一条，
-   * 压在 HDS 模糊区（约 topInset + 56）下方，避免文字被模糊吃掉显得发虚。
-   */
-  private forumPillFloatTop(): number {
-    return this.topInset + 56;
-  }
-
-  /** 内联那行（返回 + 胶囊 + 页码）在内容坐标系里的底边，用于判断它是否已滚出视口。 */
-  private forumPillRowBottom(): number {
-    return this.forumPillPinTop() + 2 + 36;
-  }
-
-  /** 内联那行滚出视口后，才由下方的漂浮副本代表这一行，避免两条叠在一起。 */
-  private forumPillRowScrolledAway(): boolean {
-    return this.scrollTop > this.forumPillRowBottom();
-  }
-
-  /** 漂浮副本何时出现：方向判定为「显示」且内联那行已滚出视口。 */
-  private forumPillShown(): boolean {
-    return this.forumPillVisible && this.forumPillRowScrolledAway();
-  }
-
-  /** 操作条吸顶副本位置：胶囊不再吸顶常驻，不需要为它下让 38vp，直接压在顶栏模糊区下沿。 */
-  private stickyActionsPinTop(): number {
-    return this.stickyPinTop();
   }
 
   private openForumPage(): void {
@@ -966,9 +928,9 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     });
   }
 
-  /** 吧名胶囊：原位与漂浮副本共用，作为漂浮副本时给一点浮起阴影。 */
+  /** 吧名胶囊：只在 HDS 标题栏里用一条，不需要阴影（材质由标题栏自己提供）。 */
   @Builder
-  private forumPillChip(sticky: boolean) {
+  private forumPillChip() {
     Row() {
       Text(this.forumLabel())
         .fontFamily(this.appFontFamily)
@@ -979,68 +941,345 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     }
     .height(34)
     .padding({ left: 18, right: 18 })
+    .constraintSize({ maxWidth: 240 })
     .justifyContent(FlexAlign.Center)
     .backgroundColor(this.col().accentWeak)
     .borderRadius(17)
-    .shadow({ radius: sticky ? 14 : 0, color: lumenFloatShadow(this.isDark), offsetY: sticky ? 4 : 0 })
     .onClick(() => { this.openForumPage(); })
   }
 
-  /** 关闭「上滑隐藏顶栏」时立即把操作条放出来，避免停留在收起状态。 */
-  onHideOnScrollChanged(): void {
-    this._actionBarAcc = 0;
-    this._pillScrollAcc = 0;
-    if (!this.hideOnScroll) {
-      if (!this.actionBarVisible) {
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
+  /**
+   * 吧名胶囊的显隐槽：上滑藏、下拉 / 回顶出（200ms）。
+   * 隐藏用「高度归 0 + clip + opacity 0」，不留 36vp 空洞；同时 hitTestBehavior 置 None，
+   * 收起后不会挡住下面的标题 / 返回点击。
+   * 收缩方向：scale 的锚点放在「上边中点」（centerX 50% / centerY 0%），
+   * 配合高度归 0 + clip，观感是向上沿收进去，而不是往右下角缩。
+   *
+   * 收缩幅度（2026-12-23）：原来 0.6 只缩 4 成，34 高的胶囊还剩 20vp，
+   * 用户几乎看不出「往中点收」，只看到高度被裁掉。现在收到 0.18（≈6vp 小点），
+   * 三层各管一件事，避免「缩得太小 → 啪一下没了」：
+   *   1) 外层 height 34 → 0（200ms FastOutSlowIn）：收掉槽位，正文跟着上移；
+   *   2) 中层 scale 1 → 0.18（200ms FastOutSlowIn）：向上边中点捏进去；
+   *   3) 内层 opacity 1 → 0（200ms）：收起用 Curve.EaseIn（慢起快收），
+   *      前 60% 时间几乎不降、最后 40% 才淡掉 —— 先看清「缩小」，再淡出。
+   *      展开用 FastOutSlowIn，反过来是先长大再显影，不会先闪一下。
+   *
+   * 注意胶囊**不能**用 if 条件挂载：分支是原子增删，胶囊会在收起的第一帧直接消失，
+   * 压根看不到缩放 / 淡出（表现就是「啪一下没了」）。这里让它常驻，
+   * 靠 0 高度 + clip 在收起态彻底不画，动画才能真正跑完。
+   */
+  @Builder
+  private forumPillSlot() {
+    Row() {
+      Row() {
+        Row() {
+          this.forumPillChip()
+        }
+        .opacity(this.forumPillVisible ? 1 : 0)
+        .animation({
+          duration: 200,
+          curve: this.forumPillVisible ? Curve.FastOutSlowIn : Curve.EaseIn
+        })
       }
+      .height(34)
+      .scale({
+        x: this.forumPillVisible ? 1 : 0.18,
+        y: this.forumPillVisible ? 1 : 0.18,
+        centerX: '50%',
+        centerY: '0%'
+      })
+      .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+    }
+    .height(this.forumPillVisible ? 34 : 0)
+    .clip(true)
+    .hitTestBehavior(this.forumPillVisible ? HitTestMode.Default : HitTestMode.None)
+    .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+  }
+
+  /** 分段胶囊里每段的宽度（两段等宽，26 高 / 圆角 12） */
+  private readonly OP_SEG_W: number = 52;
+
+  /**
+   * 1F 卡片下面那行操作条：两组玻璃分段胶囊，中间 Blank 撑开（左组贴左、右组贴右）。
+   * 样式照首页「关注吧 / 热帖 / 新帖」那颗分段胶囊：
+   * 每组是一颗玻璃胶囊（glass 底 + 0.5 描边 + 20 模糊、圆角 15、内 padding 2），
+   * 里面两段等宽等高（26 高、圆角 12），选中段青瓷弱底 + accentInk 字，未选中透明底 + ink2 字。
+   *   左组：楼主 ｜ 全部        右组：正序 ｜ 倒序
+   * 点击只改已有的 seeLz / sortType 再 reloadReplies()，数据逻辑不变，与 FAB 菜单共用同一份 @State 字段。
+   * 跟着内容一起滚（不吸顶、不随滚动收起）。
+   *
+   * 注意：段不能抽成「seg(label, active)」这种带值参数的 @Builder——
+   * ArkUI 里 @Builder 的值参数是快照，seeLz / sortType 变化不会让那层子树重新求值，
+   * 实测会出现「toast 弹了、列表已切、胶囊还停在旧态」。所以每段都在
+   * 自己的属性表达式里直接读 this.seeLz / this.sortType，状态一变各自重绘。
+   */
+  @Builder
+  private threadOpBar() {
+    Row() {
+      // 左组：楼主 ｜ 全部（等宽两段）
+      Row() {
+        this.opSegLz()
+        this.opSegAll()
+      }
+      .height(30)
+      .padding(2)
+      .backgroundColor(this.col().glass)
+      .border({ width: 0.5, color: withAlpha(this.col().glassLine, 1) })
+      .borderRadius(15)
+      .backdropBlur(20)
+
+      Blank()
+
+      // 右组：正序 ｜ 倒序（等宽两段）
+      Row() {
+        this.opSegAsc()
+        this.opSegDesc()
+      }
+      .height(30)
+      .padding(2)
+      .backgroundColor(this.col().glass)
+      .border({ width: 0.5, color: withAlpha(this.col().glassLine, 1) })
+      .borderRadius(15)
+      .backdropBlur(20)
+    }
+    .width('calc(100% - 40vp)')
+    .alignItems(VerticalAlign.Center)
+    .margin({ left: 20, right: 20, top: 10, bottom: 2 })
+  }
+
+  /** 左组第一段「楼主」：选中 = 只看楼主。 */
+  @Builder
+  private opSegLz() {
+    Text('楼主')
+      .fontFamily(this.appFontFamily)
+      .fontSize(this.ty().caption)
+      .fontWeight(this.seeLz ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.seeLz ? this.col().accentInk : this.col().ink2)
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      .width(this.OP_SEG_W)
+      .height(26)
+      .borderRadius(12)
+      .backgroundColor(this.seeLz ? this.col().accentWeak : Color.Transparent)
+      .onClick(() => {
+        if (this.seeLz) return;
+        this.seeLz = true;
+        promptAction.showToast({ message: '只看楼主', duration: 1200 });
+        void this.reloadReplies();
+      })
+  }
+
+  /**
+   * 「全部 N」里的 N：优先用帖子权威回复数（threadData.replyNum），接口没给才退到已加载楼层数。
+   * 与回复条角标（replyCount）取的是同一个口径。
+   */
+  private opAllReplyCount(): number {
+    const n = Number(this.threadData?.replyNum || 0);
+    return n > 0 ? n : this.posts.length;
+  }
+
+  /** 左组第二段「全部 N」：选中 = 当前不是只看楼主。 */
+  @Builder
+  private opSegAll() {
+    Text('全部 ' + this.formatCount(this.opAllReplyCount()))
+      .fontFamily(this.appFontFamily)
+      .fontSize(this.ty().caption)
+      .fontWeight(this.seeLz ? FontWeight.Regular : FontWeight.Medium)
+      .fontColor(this.seeLz ? this.col().ink2 : this.col().accentInk)
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      // 宽度不再写死 52：带上回复数后可能变长（如「全部 9999」），
+      // 用「最小 52 + 左右内边距」让它按需伸展，两颗段仍以 52 为基准对齐
+      .constraintSize({ minWidth: this.OP_SEG_W })
+      .padding({ left: 10, right: 10 })
+      .height(26)
+      .borderRadius(12)
+      .backgroundColor(this.seeLz ? Color.Transparent : this.col().accentWeak)
+      .onClick(() => {
+        if (!this.seeLz) return;
+        this.seeLz = false;
+        promptAction.showToast({ message: '全部回复', duration: 1200 });
+        void this.reloadReplies();
+      })
+  }
+
+  /** 右组第一段「正序」：选中 = sortType 0。 */
+  @Builder
+  private opSegAsc() {
+    Text('正序')
+      .fontFamily(this.appFontFamily)
+      .fontSize(this.ty().caption)
+      .fontWeight(this.sortType === 0 ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.sortType === 0 ? this.col().accentInk : this.col().ink2)
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      .width(this.OP_SEG_W)
+      .height(26)
+      .borderRadius(12)
+      .backgroundColor(this.sortType === 0 ? this.col().accentWeak : Color.Transparent)
+      .onClick(() => {
+        if (this.sortType === 0) return;
+        this.sortType = 0;
+        promptAction.showToast({ message: '正序', duration: 1200 });
+        void this.reloadReplies();
+      })
+  }
+
+  /** 右组第二段「倒序」：选中 = sortType 1。 */
+  @Builder
+  private opSegDesc() {
+    Text('倒序')
+      .fontFamily(this.appFontFamily)
+      .fontSize(this.ty().caption)
+      .fontWeight(this.sortType === 1 ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.sortType === 1 ? this.col().accentInk : this.col().ink2)
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      .width(this.OP_SEG_W)
+      .height(26)
+      .borderRadius(12)
+      .backgroundColor(this.sortType === 1 ? this.col().accentWeak : Color.Transparent)
+      .onClick(() => {
+        if (this.sortType === 1) return;
+        this.sortType = 1;
+        promptAction.showToast({ message: '倒序', duration: 1200 });
+        void this.reloadReplies();
+      })
+  }
+
+  /**
+   * HDS 标题栏自绘行：返回 + 吧名胶囊 + 页码。
+   *
+   * 为什么必须放进 titleBar 的 stackBuilder（参考发现页 ExploreTitleRow）：
+   * 标题栏是浮层，它的材质层 zIndex 高于 NavDestination 内容，页面自己画在正文里的胶囊会被压成灰影、
+   * 点也不一定点得到。放进标题栏才既在状态栏正下方、又压在材质之上，清晰可点。
+   *
+   * 整行透明：模糊/材质只由 HDS 的 scrollEffect 提供，这里不再叠第二层玻璃。
+   */
+  @Builder
+  private threadTitleRow() {
+    Row() {
+      // 左：返回（帖子页有「收藏楼层变了要不要改收藏」的询问，不能直接交给系统返回键）
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.ic_arrow_back'))
+          .width(18).height(18)
+          .fillColor(this.col().ink2)
+      }
+      .width(32).height(32)
+      .onClick(() => {
+        if (this.threadMenuShow) {
+          this.threadMenuShow = false;
+        } else if (this.showReply) {
+          this.closeReplyWindow();
+        } else {
+          this.askUpdateCollectFloor();
+        }
+      })
+      Blank()
+      if (this.forumName.length > 0) {
+        this.forumPillSlot()
+      }
+      Blank()
+      // 右：页码
+      Text(String(this.page) + '/' + String(Math.max(this.totalPage, 1)) + ' 页')
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().caption)
+        .fontColor(this.col().ink3)
+        .maxLines(1)
+    }
+    .width('100%')
+    .height(ThreadPage.TITLE_BAR_H)
+    .padding({ left: 12, right: 16 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /**
+   * 让 HDS 顶栏跟随真实滚动位置。
+   * HDS 只在收到滚动事件时更新模糊状态，而吧名胶囊 / 操作条「高度归 0」的收起会改变内容高度，
+   * 系统钳位 offset 时不再派发滚动事件，于是会停在「回到顶部仍带模糊」或「已经滚动却完全透明」。
+   * 这里在 offset <= 1 时直接关掉区域效果（静止一定透明），滚过 1vp 再打开，交给系统做 0→8vp 渐变。
+   */
+  private syncHdsEffect(offsetY: number): void {
+    const on = offsetY > 1;
+    if (on !== this.hdsEffectOn) this.hdsEffectOn = on;
+  }
+
+  /**
+   * 吧名胶囊显隐：上滑累计超过 40vp 收起，下拉累计超过 8vp 或回顶（y <= 4）展开。
+   * 用锚点而不是「方向变化就清零」的累计：惯性回弹的那点反向增量不会把锚点作废。
+   */
+  private syncForumPill(offsetY: number): void {
+    if (offsetY <= 4) {
+      this._pillAnchorY = 0;
       if (!this.forumPillVisible) {
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, (): void => {
+          this.forumPillVisible = true;
+        });
+      }
+      return;
+    }
+    if (this.forumPillVisible) {
+      if (offsetY < this._pillAnchorY) {
+        this._pillAnchorY = offsetY;
+      } else if (offsetY - this._pillAnchorY > 40) {
+        this._pillAnchorY = offsetY;
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, (): void => {
+          this.forumPillVisible = false;
+        });
+      }
+    } else {
+      if (offsetY > this._pillAnchorY) {
+        this._pillAnchorY = offsetY;
+      } else if (this._pillAnchorY - offsetY > 8) {
+        this._pillAnchorY = offsetY;
+        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, (): void => {
+          this.forumPillVisible = true;
+        });
       }
     }
   }
 
   /**
-   * 「只看楼主 / 正序倒序」操作条：方向与吧名胶囊相反——向下滚动（看新内容，delta > 0）
-   * 累计超过 8vp 就展开并常驻；向上快速滚动累计超过 40vp 收起；回到顶部无条件展开。
-   * 受「上滑隐藏顶栏」开关控制。收起会让内容高度变化（-46），切换后 240ms 内忽略 delta，
-   * 避免 offset 回弹被当成反向滚动。
+   * 回复（底）条随滚动收放：往上滑累计超过 5vp 收起，往下拉累计超过 5vp 展开。
+   *
+   * 「只能隐藏一次」的根因不在滚动判定，而在组件里把段号卡在展开段（jumpY 一直停在 -4，
+   * 第二次收起时属性没有变化 → 收起的 onFinish 永远不来）。判定这边同样要保证「会重新累计」：
+   * 方向一变就清零、每次切换完成也清零，于是
+   * 上滑收起 → 下拉展开 → 再上滑收起，可以无限重复，不会被一个「只触发一次」的标记挡住。
    */
-  private onActionBarScroll(offsetY: number, delta: number, bigJump: boolean): void {
-    if (!this.hideOnScroll) {
-      this._actionBarAcc = 0;
-      if (!this.actionBarVisible) {
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
-      }
-      return;
+  private syncReplyBar(offsetY: number): void {
+    const dy: number = offsetY - this.lastScrollY;
+    if (dy === 0) return;
+    if ((dy > 0 && this._barAccumY < 0) || (dy < 0 && this._barAccumY > 0)) {
+      // 换了方向：之前的累计作废，从这一下重新累计
+      this._barAccumY = 0;
     }
+    this._barAccumY += dy;
+    if (this._barAccumY > 5 && this.showBottomBar) {
+      this.showBottomBar = false;
+      this._barAccumY = 0;
+    } else if (this._barAccumY < -5 && !this.showBottomBar) {
+      this.showBottomBar = true;
+      this._barAccumY = 0;
+    }
+  }
+
+  /** 回到页面 / 内容整体替换后，强制 HDS 按当前 offset 重算一次模糊状态。 */
+  private resyncHdsEffect(offsetY: number): void {
+    if (this._hdsResyncTimer >= 0) {
+      clearTimeout(this._hdsResyncTimer);
+      this._hdsResyncTimer = -1;
+    }
+    if (this.hdsEffectOn) this.hdsEffectOn = false;
+    // 回顶（含重新进入页面 / 换页回到顶部）时胶囊必显
     if (offsetY <= 4) {
-      this._actionBarAcc = 0;
-      if (!this.actionBarVisible) {
-        this._actionBarToggleTs = Date.now();
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
-      }
-      return;
+      this._pillAnchorY = 0;
+      if (!this.forumPillVisible) this.forumPillVisible = true;
     }
-    if (bigJump || this.scroller.isAtEnd() || Date.now() - this._actionBarToggleTs < 240) {
-      this._actionBarAcc = 0;
-      return;
-    }
-    if ((delta > 0 && this._actionBarAcc < 0) || (delta < 0 && this._actionBarAcc > 0)) {
-      this._actionBarAcc = 0;
-    }
-    this._actionBarAcc += delta;
-    if (this._actionBarAcc > 8 && !this.actionBarVisible) {
-      // 向下滚动（下拉看新内容）：展开并常驻
-      this._actionBarAcc = 0;
-      this._actionBarToggleTs = Date.now();
-      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = true; });
-    } else if (this._actionBarAcc < -40 && this.actionBarVisible) {
-      // 向上快速滚动：收起，给正文腾出空间
-      this._actionBarAcc = 0;
-      this._actionBarToggleTs = Date.now();
-      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.actionBarVisible = false; });
-    }
+    this._hdsResyncTimer = setTimeout((): void => {
+      this._hdsResyncTimer = -1;
+      this.hdsEffectOn = offsetY > 1;
+    }, 32);
   }
 
   private resolveSubAuthorLevel(sub: Dict): number {
@@ -1112,53 +1351,13 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
               }) {
                 Scroll(this.scroller) {
                   Column() {
-                    // 顶部只留状态栏高度：用页面底色，不再是一块白
+                    // 顶部留白：状态栏 + 标题栏。返回 / 吧名胶囊 / 页码已经搬进 HDS 标题栏，
+                    // 正文不再需要那一整行 46vp，直接从标题栏下沿开始。
                     Column()
                       .width('100%')
-                      .height(this.forumPillPinTop())
+                      .height(this.contentTopGap())
                       .backgroundColor(this.col().bg)
 
-                      if (this.forumName.length > 0) {
-                        // 收起时高度归 0 + clip(true)：Text 超出部分被裁掉，标题随之上移，不留 36vp 空洞
-                        Row() {
-                          // 左：返回
-                          Stack({ alignContent: Alignment.Center }) {
-                            Image($r('app.media.ic_arrow_back'))
-                              .width(18).height(18)
-                              .fillColor(this.col().ink2)
-                          }
-                          .width(32).height(32)
-                          .onClick(() => {
-                            if (this.threadMenuShow) {
-                              this.threadMenuShow = false;
-                            } else if (this.showReply) {
-                              this.closeReplyWindow();
-                            } else {
-                              this.askUpdateCollectFloor();
-                            }
-                          })
-                          Blank()
-                          if (this.forumPillVisible) {
-                            this.forumPillChip(false)
-                          }
-                          Blank()
-                          // 右：页码，避免只剩一个孤零零的 1/2
-                          Text(String(this.page) + '/' + String(Math.max(this.totalPage, 1)) + ' 页')
-                            .fontFamily(this.appFontFamily)
-                            .fontSize(this.ty().caption)
-                            .fontColor(this.col().ink3)
-                            .maxLines(1)
-                        }
-                        .width('100%')
-                        .height(this.forumPillVisible ? 36 : 0)
-                        .opacity(this.forumPillVisible ? 1 : 0)
-                        .clip(true)
-                        .hitTestBehavior(this.forumPillVisible ? HitTestMode.Default : HitTestMode.None)
-                        .padding({ left: 12, right: 16 })
-                        .margin({ top: 2, bottom: 8 })
-                        .alignItems(VerticalAlign.Center)
-                        .animation({ duration: 200, curve: Curve.FastOutSlowIn })
-                      }
                     Column() {
 
                       Text(String(this.threadData?.title || ''))
@@ -1294,22 +1493,8 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
                     .borderRadius(24)
                     .margin({ left: 20, right: 20 })
 
-                    Column() {
-                      this.actionBarRow(true)
-                    }
-                    .width('100%')
-                    // 向上快速滚动收起：高度 46 → 0 并裁剪，收起后不占位也不响应点击
-                    .height(this.actionBarVisible ? 46 : 0)
-                    .clip(true)
-                    .opacity(this.actionBarVisible ? 1 : 0)
-                    .hitTestBehavior(this.actionBarVisible ? HitTestMode.Default : HitTestMode.None)
-                    .padding({ left: 16, right: 16 })
-                    .margin({ top: 2, bottom: 2 })
-                    .onAreaChange((_o: Area, a: Area) => {
-                      const gy = a.globalPosition.y as number;
-                      const y = gy + this.scroller.currentOffset().yOffset;
-                      if (y > 0) this._actionsY = y;
-                    })
+                    // 1F 下方操作条（不吸顶，随内容滚走）
+                    this.threadOpBar()
 
                     if (this.canLoadPrev && !this.jumpHintFloor) {
                       Row() {
@@ -1435,61 +1620,24 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
                 .onScroll(() => {
                   const newY = this.scroller.currentOffset().yOffset;
                   const delta = newY - this.lastScrollY;
-                  // 程序化滚动（翻页前插补偿 / 跳楼 / 回顶）单帧位移远大于手势滑动，不参与胶囊的方向判断
-                  const bigJump = Math.abs(delta) > 200;
-                  if (delta > 5 && this.showBottomBar) {
-                    animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = false; });
-                  } else if (delta < -5 && !this.showBottomBar) {
-                    animateTo({ duration: 250, curve: Curve.FastOutSlowIn }, () => { this.showBottomBar = true; });
-                  }
-                  // 吧名胶囊：随滚动显隐，不再吸顶常驻。
-                  // 1) 上滑（offset 增大）累计 > 40vp：收起 → 高度 0 / 透明，把模糊区让给正文；
-                  // 2) 下拉（offset 减小）累计 < -8vp 或回顶（y <= 4）：放出来，漂浮副本落在模糊区下方（topInset + 56）；
-                  // 3) 已触底 / 程序化跳转 / 刚切换过：高度变化会让 offset 被 clamp 回弹成假「下拉」，跳过方向判断。
-                  if (!this.hideOnScroll) {
-                    this._pillScrollAcc = 0;
-                    if (!this.forumPillVisible) {
-                      this._pillToggleTs = Date.now();
-                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
-                    }
-                  } else if (newY <= 4) {
-                    this._pillScrollAcc = 0;
-                    if (!this.forumPillVisible) {
-                      this._pillToggleTs = Date.now();
-                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
-                    }
-                  } else if (bigJump || this.scroller.isAtEnd() || Date.now() - this._pillToggleTs < 240) {
-                    this._pillScrollAcc = 0;
-                  } else {
-                    // 方向反转先把累计位移清零，避免来回滑时正负抵消迟迟不触发
-                    if ((delta > 0 && this._pillScrollAcc < 0) || (delta < 0 && this._pillScrollAcc > 0)) {
-                      this._pillScrollAcc = 0;
-                    }
-                    this._pillScrollAcc += delta;
-                    if (this._pillScrollAcc > 40 && this.forumPillVisible) {
-                      this._pillScrollAcc = 0;
-                      this._pillToggleTs = Date.now();
-                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = false; });
-                    } else if (this._pillScrollAcc < -8 && !this.forumPillVisible) {
-                      this._pillScrollAcc = 0;
-                      this._pillToggleTs = Date.now();
-                      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.forumPillVisible = true; });
-                    }
-                  }
+                  // 一开始滚动就收起 FAB 菜单，避免半开状态挂在屏幕上
+                  if (this.fabMenuOpen && Math.abs(delta) > 5) { this.fabMenuOpen = false; }
+                  // 回复条收放（上滑收起 / 下拉展开）：累计量每次切换后清零，能反复收放
+                  this.syncReplyBar(newY);
                   const glass = newY > 6;
                   if (glass !== this.glassOn) this.glassOn = glass;
-                  // 操作条（只看楼主 / 正序倒序）：向下滚动显示常驻、向上快速滚动收起
-                  this.onActionBarScroll(newY, delta, bigJump);
+                  this.syncHdsEffect(newY);
+                  this.syncForumPill(newY);
                   this.lastScrollY = newY;
                   this.scrollTop = newY;
                   this.updateCurrentVisiblePid(newY);
-                  this.updateStickyState(newY);
                 })
               }
 
-              if (this.showBottomBar && !this.immersiveMode) {
+              if (!this.immersiveMode) {
                 LumenReplyBar({
                   isDark: this.isDark,
+                  visible: this.showBottomBar,
                   avatarUrl: this.accountAvatar(),
                   hint: '说点什么...',
                   atName: this.replyBarName(),
@@ -1510,7 +1658,8 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
                   onJumpPage: (): void => { this.showJumpDialog(); },
                   showMore: true,
                   onMore: (): void => {
-                    this.showReply = false;
+                    this.fabMenuOpen = false;
+                    this.closeReplyWindow();
                     this.showJump = false;
                     this.threadMenuShow = true;
                   }
@@ -1519,7 +1668,14 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
 
               BackToTopButton({
                 scrollTop: $scrollTop,
-                onTopClick: () => { this.scroller.scrollEdge(Edge.Top); }
+                // 两段式：主按钮换成 chevron_up，点一下向上弹出三颗小圆按钮（楼/全 · 正/倒 · 顶），再点收起
+                iconStyle: 1,
+                iconFlipped: this.fabMenuOpen,
+                onTopClick: () => { this.fabMenuOpen = !this.fabMenuOpen; },
+                // 菜单画在按钮正上方：同一个容器，滚动显隐、左右贴边、拖动都一起走
+                aboveShown: !this.immersiveMode && !this.loading && this.error.length === 0 &&
+                  !this.showReply && !this.showJump && !this.threadMenuShow && !this.menuShow && this.fabMenuOpen,
+                aboveWidget: (): void => { this.fabMenuItems(); }
               })
             }
             .width('100%')
@@ -1535,40 +1691,6 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
           .width('100%')
           .position({ bottom: 100, left: 0, right: 0 })
           .zIndex(10)
-        }
-
-        // 吧名胶囊漂浮副本：内联那行滚出视口后，在模糊区下方（topInset + 56）补一条同样的胶囊。
-        // 只随滚动方向显隐（上滑收起、下拉 / 回顶显示），不做模糊区内的吸顶常驻；
-        // 隐藏时高度归 0 + 透明 + 不参与点击，避免压住正文。
-        if (this.forumName.length > 0 && !this.loading && this.error.length === 0 &&
-          !this.showReply && !this.showJump && !this.threadMenuShow && !this.menuShow) {
-          Row() {
-            this.forumPillChip(true)
-          }
-          .width('100%')
-          .height(this.forumPillShown() ? 34 : 0)
-          .clip(true)
-          .opacity(this.forumPillShown() ? 1 : 0)
-          .justifyContent(FlexAlign.Center)
-          .position({ top: this.forumPillFloatTop(), left: 0 })
-          .zIndex(7)
-          .hitTestBehavior(this.forumPillShown() ? HitTestMode.Transparent : HitTestMode.None)
-          .animation({ duration: 200, curve: Curve.FastOutSlowIn })
-        }
-
-        // 上滑吸顶：胶囊操作条滚过顶栏后钉在顶栏下方。
-        // 只用透明底 + 底部 0.5 细线，不再铺页面底色和背景模糊，避免遮挡下方内容。
-        if (this.stickyActions && this.actionBarVisible && !this.loading && this.error.length === 0 &&
-          !this.showReply && !this.showJump && !this.threadMenuShow && !this.menuShow) {
-          Column() {
-            this.actionBarRow(true)
-          }
-          .width('100%')
-          .height(46)
-          .padding({ left: 16, right: 16 })
-          .position({ top: this.stickyActionsPinTop(), left: 0 })
-          .zIndex(6)
-          .transition(TransitionEffect.opacity(0).animation({ duration: lumenDur(LUMEN_DUR_BASE), curve: Curve.FastOutSlowIn }))
         }
 
         // 顶栏三点：本帖操作面板（分享 / 举报 / 跳楼层 / 沉浸）
@@ -1642,7 +1764,7 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
               Blank()
               Text('取消')
                 .fontFamily(this.appFontFamily).fontSize(this.ty().small).fontColor(this.col().ink3)
-                .onClick(() => { this.showRiskWarning = false; this.showReply = false; })
+                .onClick(() => { this.closeReplyWindow(); })
             }
             .width('100%')
             Text('第三方客户端可能导致账号被封禁，请谨慎使用。')
@@ -1867,8 +1989,13 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
 
     }
     .titleBar({
-      content: { title: { mainTitle: '' } },
-      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      // 返回 + 吧名胶囊 + 页码放进标题栏自定义区（同发现页 ExploreTitleRow）：
+      // 贴住状态栏下沿、压在原生渐变模糊之上，胶囊清晰可点，不再被材质压成灰影。
+      content: {
+        title: { mainTitle: '' },
+        stackBuilder: (): void => { this.threadTitleRow(); }
+      },
+      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000', this.hdsEffectOn),
       avoidLayoutSafeArea: true
     })
     .hideBackButton(true)
@@ -2820,6 +2947,7 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
 
   private openMainThreadReply(): void {
     if (!AccountManager.getInstance().isLoggedIn()) { NavigationHelper.navigate('pages/login/LoginPage'); return; }
+    this.fabMenuOpen = false;
     this.replyPostId = 0;
     this.replyUserId = 0;
     this.replyHint = '';
@@ -3470,6 +3598,7 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
   }
 
   private showJumpDialog(): void {
+    this.fabMenuOpen = false;
     this.jumpPageText = '';
     this.showJump = true;
   }
@@ -3762,40 +3891,125 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
     }, 480);
   }
 
+  /**
+   * FAB 弹出菜单的小圆按钮直径 / 圆角：**与 BackToTopButton 的主按钮完全一致**
+   * （那边 `fabFace()` 是 width 44 / height 44 / borderRadius 22 * fabRadius / 100，
+   * 不跟着 fabRadius 走会在圆角设置拉满时露馅，所以圆角也用同一个公式）。
+   * 三颗之间的 8 间距也等于主按钮上方 aboveWidget 的 margin bottom 8，视觉上是一列等距圆。
+   */
+  private readonly FAB_MENU_SIZE: number = 44;
+
+  private fabMenuRadius(): number {
+    return 22 * this.fabRadius / 100;
+  }
+
+  /**
+   * 小圆按钮的实心底色（不再用半透明玻璃，压在白卡片上也不会「看不出形状」）：
+   * 默认 surface2（深色主题再深一档 #2A2F37 压住底噪）；激活态直接铺满主题色。
+   */
+  private fabMenuBg(active: boolean): string {
+    if (active) return this.col().accent;
+    return this.isDark ? '#2A2F37' : this.col().surface2;
+  }
+
+  /**
+   * 小圆按钮的字色：默认 ink；激活态是「反白」——浅色主题 accent 是深青瓷 → 白字，
+   * 深色主题 accent 是亮青 → 深墨字（与回复条发送键同一套反白规则，保证对比度）。
+   */
+  private fabMenuInk(active: boolean): string {
+    if (!active) return this.col().ink;
+    return this.isDark ? '#08221F' : '#FFFFFF';
+  }
+
+  /**
+   * 右侧 FAB 弹出菜单：**三颗小圆按钮向上排**（不再是竖向卡片面板）。
+   *
+   * 从下往上：楼/全（只看楼主）→ 正/倒（排序）→ 顶（回到顶部），
+   * 统一 44×44、圆角 22 * fabRadius / 100、间距 8；父容器 HorizontalAlign.End，所以右边缘天然和主 FAB 对齐，
+   * 整组贴着主按钮上沿（BackToTopButton 里 aboveWidget 就画在 fabFace 正上方，margin bottom 8）。
+   * 默认实心 surface2 底 + ink 字；激活态（楼、倒）accent 底 + 反白字。
+   * 阴影只留 4px 的极轻一层（实心底本身有边界，再叠玻璃底那种 10px 浮影就发脏）。
+   * 点任意一颗先收起菜单再执行；主按钮再点一次也收起（onTopClick 里翻转 fabMenuOpen）。
+   * 每颗按钮都直接读 this.seeLz / this.sortType，状态一变自己重绘（不用带值的 @Builder 快照）。
+   */
   @Builder
-  actionBarRow(fixed: boolean) {
-      Row() {
-        // 左：当前状态胶囊——看全部回复时显示「全部回复 N」，只看楼主时显示「只看楼主」，点击取反并重载
-        Text(this.seeLz ? '只看楼主'
-          : ('全部回复 ' + String(Number(this.threadData?.replyNum || this.posts.length))))
-          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
-          .fontColor(this.seeLz ? this.col().accentInk : this.col().ink2)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor(this.seeLz ? this.col().accentWeak : this.col().surface)
-          .border({ width: 0.5, color: this.seeLz ? withAlpha(this.col().accent, 0.32) : withAlpha(this.col().line, 0.9) })
-          .borderRadius(999)
-          .onClick(() => {
-            this.seeLz = !this.seeLz;
-            void this.reloadReplies();
-          })
-        Blank()
-        // 右：正序 / 倒序（同一颗胶囊切换）
-        Text(this.sortType === 1 ? '倒序' : '正序')
-          .fontFamily(this.appFontFamily).fontSize(this.ty().caption)
-          .fontColor(this.sortType === 1 ? this.col().accentInk : this.col().ink3)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor(this.sortType === 1 ? this.col().accentWeak : this.col().surface)
-          .border({ width: 0.5, color: this.sortType === 1 ? withAlpha(this.col().accent, 0.32) : withAlpha(this.col().line, 0.9) })
-          .borderRadius(999)
-          .onClick(() => {
-            this.sortType = this.sortType === 1 ? 0 : 1;
-            void this.reloadReplies();
-          })
-      }
-      .height(40)
-      .width('100%')
-      .padding({ left: 8, right: 8 })
-      .alignItems(VerticalAlign.Center)
+  fabMenuItems() {
+    Column({ space: 8 }) {
+      // 顶：回到顶部（用 ic_arrow_up 图标）
+      this.fabBtnTop()
+      // 正 / 倒：排序（倒序时高亮）
+      this.fabBtnSort()
+      // 楼 / 全：只看楼主（开着时高亮）
+      this.fabBtnLz()
+    }
+    .width(this.FAB_MENU_SIZE)
+    .alignItems(HorizontalAlign.End)
+  }
+
+  /** 小圆按钮的公共外观：实心 surface2 底；激活态换成实心 accent 底 + 反白字。 */
+  @Builder
+  private fabBtnLz() {
+    Stack({ alignContent: Alignment.Center }) {
+      Text(this.seeLz ? '楼' : '全')
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().caption)
+        .fontWeight(this.seeLz ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.fabMenuInk(this.seeLz))
+        .maxLines(1)
+    }
+    .width(this.FAB_MENU_SIZE)
+    .height(this.FAB_MENU_SIZE)
+    .borderRadius(this.fabMenuRadius())
+    .backgroundColor(this.fabMenuBg(this.seeLz))
+    // 只留 4px 的极轻浮影，实心底不再需要 20 模糊 + 玻璃描边
+    .shadow({ radius: 4, color: lumenFloatShadow(this.isDark), offsetY: 1 })
+    .onClick(() => {
+      this.fabMenuOpen = false;
+      this.seeLz = !this.seeLz;
+      promptAction.showToast({ message: this.seeLz ? '只看楼主' : '全部回复', duration: 1200 });
+      void this.reloadReplies();
+    })
+  }
+
+  @Builder
+  private fabBtnSort() {
+    Stack({ alignContent: Alignment.Center }) {
+      Text(this.sortType === 1 ? '倒' : '正')
+        .fontFamily(this.appFontFamily)
+        .fontSize(this.ty().caption)
+        .fontWeight(this.sortType === 1 ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.fabMenuInk(this.sortType === 1))
+        .maxLines(1)
+    }
+    .width(this.FAB_MENU_SIZE)
+    .height(this.FAB_MENU_SIZE)
+    .borderRadius(this.fabMenuRadius())
+    .backgroundColor(this.fabMenuBg(this.sortType === 1))
+    .shadow({ radius: 4, color: lumenFloatShadow(this.isDark), offsetY: 1 })
+    .onClick(() => {
+      this.fabMenuOpen = false;
+      this.sortType = this.sortType === 1 ? 0 : 1;
+      promptAction.showToast({ message: this.sortType === 1 ? '倒序' : '正序', duration: 1200 });
+      void this.reloadReplies();
+    })
+  }
+
+  @Builder
+  private fabBtnTop() {
+    Stack({ alignContent: Alignment.Center }) {
+      Image($r('app.media.ic_arrow_up'))
+        .width(18).height(18)
+        .fillColor(this.col().ink)
+    }
+    .width(this.FAB_MENU_SIZE)
+    .height(this.FAB_MENU_SIZE)
+    .borderRadius(this.fabMenuRadius())
+    .backgroundColor(this.fabMenuBg(false))
+    .shadow({ radius: 4, color: lumenFloatShadow(this.isDark), offsetY: 1 })
+    .onClick(() => {
+      this.fabMenuOpen = false;
+      this.scroller.scrollEdge(Edge.Top);
+    })
   }
 
   /** 记录当前滚动位置首个可见楼层的 pid，退出时用于判断是否偏离了收藏楼层 */
@@ -3877,6 +4091,10 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
   }
 
   onBackPress(): boolean {
+    if (this.fabMenuOpen) {
+      this.fabMenuOpen = false;
+      return true;
+    }
     if (this.threadMenuShow) {
       this.threadMenuShow = false;
       return true;
@@ -3886,13 +4104,9 @@ this.keyboardHeight = Math.max(0, avoidHpx / this._density + this.kbExtra);
       return true;
     }
     if (this.showReply) {
-      this.showReply = false;
-      this.showEmojiPanel = false;
-      this.showRiskWarning = false;
-      this.selectedImageUris = [];
-      this.imageUploadResults = [];
-      this.replyPostId = 0;
-      this.replyUserId = 0;
+      // 统一走 closeReplyWindow：清掉 replyHint / replyPostId / replyUserId，
+      // 否则返回后底部回复条会残留「回复 @xxx」。
+      this.closeReplyWindow();
       return true;
     }
     // 从收藏进入且已偏离收藏楼层时，询问是否更新收藏位置

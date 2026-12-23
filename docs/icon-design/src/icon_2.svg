@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="gb" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B6FD4"/>
+      <stop offset="1" stop-color="#2A55A8"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#gb)"/>
+  
+  <rect x="92" y="92" width="328" height="328" rx="74" fill="#FFFFFF"/>
+  <rect x="120" y="120" width="272" height="272" rx="44" fill="none"
+        stroke="url(#gb)" stroke-width="14"/>
+  <text x="256" y="329" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif"
+        font-weight="700" font-size="216" fill="url(#gb)">吧</text>
+  <circle cx="404" cy="404" r="30" fill="#FF6B5E"/>
+
+</svg>

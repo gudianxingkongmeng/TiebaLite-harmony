@@ -18,7 +18,7 @@ import { LumenSearchBar } from '../../../components/lumen/LumenSearchBar';
 import { LumenSectionHeader } from '../../../components/lumen/LumenSectionHeader';
 import { LumenStateBoard } from '../../../components/lumen/LumenStateBoard';
 import { LumenGlassSegmented, LumenForumChip, lumenLevelBg, lumenLevelFg } from '../../../components/lumen/LumenKit';
-import { HdsNavDestination } from '@kit.UIDesignKit';
+import { HdsNavDestination, HdsNavigationTitleBarStyle, TitleBarStyleOptions } from '@kit.UIDesignKit';
 import { hdsTitleBarStyle } from '../../../core/theme/HdsTheme';
 import { LumenThreadCard } from '../../../components/lumen/LumenThreadCard';
 import { lumenEnterEffect, lumenStaggerDelay } from '../../../components/lumen/LumenMotion';
@@ -30,7 +30,7 @@ import PullToRefresh from '../../../components/PullToRefresh';
 import { TiebaApi } from '../../../core/api/TiebaApi';
 import ITiebaApi from '../../../core/api/ITiebaApi';
 import PreferencesManager from '../../../core/storage/PreferencesManager';
-import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBackdropBlur, glassSearchSurface, stripForumHtml } from '../../../core/utils/DataHelper';
+import { buildPortraitUrl, getStr, getNum, getStrObj, blendWithBg, textAccent, pageBg, cardBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, scrollerYOffset, glassTopBarGradient, glassTopBarHeadGradient, glassTopBarTailGradient, glassTopBarEffect, glassBackdropBlur, glassSearchSurface, stripForumHtml } from '../../../core/utils/DataHelper';
 import { setPageStatusBar } from '../../../core/utils/SystemBarHelper';
 import { updateNavBarAutoHide } from '../../../core/utils/NavBarAutoHide';
 import { LumenType, lumenType } from '../../../core/theme/LumenType';
@@ -42,17 +42,16 @@ export default struct HomePage {
   @StorageLink('fontScale') fontScale: number = 1.0;
   @StorageLink('cardStyle') cardStyle: number = 0;
   @StorageLink('headerAlpha') headerAlpha: number = 25;
-  /** 「上滑隐藏顶栏」开关（设置页写入 AppStorage），默认开 */
-  @StorageProp('hideOnScroll') @Watch('onHideOnScrollChanged') hideOnScroll: boolean = true;
   /** 上滑后顶部出现 HDS 渐变模糊带（无标题）。 */
   @State glassOn: boolean = false;
   private glassAcc: number = 0;
-  /** 问候区（问候语 + 最近吧）是否随上滑收起 */
-  @State homeHeaderHidden: boolean = false;
-  /** 问候区实测自然高度，0 表示还没量到（此时按固定块高估算） */
-  @State homeHeaderH: number = 0;
-  /** 问候区方向判断用的「同方向累计位移」（vp）：慢速滑动单帧 delta 很小，累计后才切换 */
-  private _homeHeaderAcc: number = 0;
+  /** HDS 顶栏区域效果开关：回顶置 false 保证「静止透明」，滚过 1vp 再交给系统渐变 */
+  @State hdsEffectOn: boolean = false;
+  private _hdsResyncTimer: number = -1;
+  /** 上一次滚动事件时列表是否已经离开顶部（用来识别「回顶」这一刻） */
+  private _hdsWasScrolled: boolean = false;
+  /** 页面重新可见（App 回前台 / 从别的页返回）时由 Index 递增，用来按当前 offset 重新对一次模糊 */
+  @StorageProp('hdsSyncTick') @Watch('onHdsSyncTick') hdsSyncTick: number = 0;
   @StorageLink('isDarkTheme') @Watch('onColorChanged') isDark: boolean = false;
   @StorageLink('appFontFamily') appFontFamily: string = '';
   @StorageLink('searchBoxRound') searchBoxRound: number = 100;
@@ -91,69 +90,130 @@ export default struct HomePage {
   @State contextMenuY: number = 0;
   @State screenWidth: number = 360;
   @State screenHeight: number = 780;
+  /** 头部自然高度（onAreaChange 实测，含 top padding）；0 时用估算值兜底 */
+  @State homeHeaderH: number = 0;
+  /**
+   * 头部「跟随手指」的收起位移（vp），直接等于当前 tab 的滚动 offset，钳在 [0, homeHeaderH]。
+   * 0 = 完全展开，homeHeaderH = 完全收起；高度 / 位移 / 透明度全部由它连续算出来。
+   * 滚动过程中不播任何动画（否则就不跟手了），只有「回到顶部」补一次 120ms 缓动。
+   */
+  @State homeHeaderY: number = 0;
+  /** 回顶的 120ms 缓动归位进行中：期间忽略 y<=0 的滚动回调，别把这次归位打断 */
+  private homeHeaderSettling: boolean = false;
+  /**
+   * 切 tab 后「把新 tab 的列表滚到共用头部位置」的重试令牌。
+   * Swiper 页刚创建时 Scroller 还没挂上 / scrollTo 要等下一帧才生效，靠它做几帧重试；
+   * 每次切 tab 换一个 token，上一轮没跑完的重试直接作废（不会去改别的 tab）。
+   */
+  private headerSyncToken: number = 0;
+  /** homeHeaderExpandedHeight() 估算值的缓存（键 = 影响估算值的输入，值 = 高度） */
+  private homeHeaderEstKey: string = '';
+  private homeHeaderEstH: number = 0;
   @State topInset: number = 24;
   @State bottomInset: number = 0;
   @Prop @Watch('onActiveChanged') active: boolean = true;
 
   private api: ITiebaApi = TiebaApi.getInstance();
+  /** 第三个 tab 内容左右滑动切换：每个 tab 一个独立的 Scroll，滚动位置互不干扰。 */
   private recentScroller: Scroller = new Scroller();
+  private feedScrollers: Scroller[] = [this.recentScroller, new Scroller(), new Scroller()];
+
+  /** 当前 tab 的滚动容器（HDS 顶栏绑定、模糊状态都按它算）。 */
+  private curFeedScroller(): Scroller {
+    return this.feedScrollers[Math.min(Math.max(this.homeFeedTab, 0), this.feedScrollers.length - 1)];
+  }
 
   onActiveChanged(): void {
     this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
+    if (this.active) {
+      // 切回首页：按当前 tab 的真实位置对齐一次，回顶一定透明
+      this.syncHdsEffect(scrollerYOffset(this.curFeedScroller()));
+      // 回首页：按当前 tab 的真实位置对齐头部（回顶即展开，切回来不播动画）
+      this.syncHomeHeader();
+    }
   }
 
   onColorChanged(): void {
     this.bgColor = this.isDark ? '#070809' : '#F3F5F8';
   }
 
-  /** 关闭「上滑隐藏顶栏」时立即把问候区放出来，避免停留在收起状态。 */
-  onHideOnScrollChanged(): void {
-    this._homeHeaderAcc = 0;
-    if (!this.hideOnScroll && this.homeHeaderHidden) {
-      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.homeHeaderHidden = false; });
-    }
-  }
-
-  /** 问候区里「最近吧」那行现在是否会渲染（收起高度估算要用）。 */
-  private showRecentRow(): boolean {
-    return this.showRecentForums && this.isLoggedIn && this.getRecentForums().length > 0 && !this.loading;
-  }
-
-  /** 问候区目标高度：收起 0；展开优先用实测高度，量不到时按块高估算（问候 52 + 最近吧 50）。 */
-  private homeHeaderHeight(): number {
-    if (this.homeHeaderHidden) return 0;
-    if (this.homeHeaderH > 0) return this.homeHeaderH;
-    return this.showRecentRow() ? 102 : 52;
+  /**
+   * 首页顶栏材质：模糊只压在状态栏那一条上，不往问候区扩散。
+   * - `maskExtraHeight = 0`：HDS 默认 32，会把模糊带往下多扩 32vp，正好盖到「问候语」那一行；
+   * - `blurRadius` 28 → 18：糊得更轻，视觉上更收在顶部一条。
+   * 与业务逻辑无关，只动顶栏材质参数。
+   */
+  private homeTitleBarStyle(): TitleBarStyleOptions {
+    const style: TitleBarStyleOptions = hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000', this.hdsEffectOn);
+    // 只覆盖滚动生效后的背景材质，保留 HDS 生成的内容样式（title/icon 颜色）
+    const eff: HdsNavigationTitleBarStyle = style.scrollEffectStyle as HdsNavigationTitleBarStyle;
+    eff.backgroundStyle = {
+      backgroundColor: '#00000000',
+      maskExtraHeight: 0,
+      blurRadius: 18
+    };
+    style.scrollEffectStyle = eff;
+    return style;
   }
 
   /**
-   * 首页问候区随滚动收起/展开：上滑累计超过 40vp 收起，下拉把累计位移消耗到 8vp 以下展开，
-   * 回到顶部无条件展开。关闭「上滑隐藏顶栏」时保持展开。
+   * 只把「当前 tab」的 Scroll 交给 HDS。
+   * 三份 Scroll 一起绑定会让 HDS 拿到已经离屏的滚动容器，切 tab 后模糊偶发不跟手。
    */
-  private onHomeHeaderScroll(deltaY: number): void {
-    const offsetY = this.recentScroller.currentOffset().yOffset;
-    if (!this.hideOnScroll) {
-      this._homeHeaderAcc = 0;
-      if (this.homeHeaderHidden) {
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.homeHeaderHidden = false; });
-      }
+  private activeScrollables(): Scroller[] {
+    return [this.curFeedScroller()];
+  }
+
+  /**
+   * 让 HDS 顶栏跟随真实滚动位置。
+   * HDS 只在收到滚动事件时更新模糊状态，而系统钳位 offset、页面切换、滚动静止时都不会再派发滚动事件，
+   * 于是会停在「回到顶部仍带模糊」或「已经滚动却完全透明」。
+   * 这里在 offset <= 1 时关掉区域效果（静止一定透明），滚过 1vp 再打开，交给系统做 0→8vp 渐变。
+   */
+  private syncHdsEffect(offsetY: number): void {
+    const on = offsetY > 1;
+    if (on !== this.hdsEffectOn) {
+      this.hdsEffectOn = on;
+      console.info('TiebaLite: [hds] effect=' + on + ' y=' + Math.round(offsetY));
+    }
+  }
+
+  /** 清掉待执行的「翻转重下发」定时器：回顶 / 下拉刷新前先断掉，避免它稍后把模糊又打开 */
+  private cancelHdsResync(): void {
+    if (this._hdsResyncTimer >= 0) {
+      clearTimeout(this._hdsResyncTimer);
+      this._hdsResyncTimer = -1;
+    }
+  }
+
+  /**
+   * 切 tab / 页面重新可见 / 下拉回顶后，强制 HDS 按当前 offset 重算一次模糊状态。
+   * HDS 的 enableScrollEffect 值没变时不会重新下发样式，所以「滚动中」先翻到相反值再恢复，
+   * 保证 titleBar style 一定被重新赋值一次。
+   * 回顶（offset <= 1）则不翻转：翻转会先把模糊打开，问候区那一带会残留一层模糊；
+   * 这里直接关掉并把状态清干净。
+   */
+  private resyncHdsEffect(offsetY: number): void {
+    this.cancelHdsResync();
+    const want = offsetY > 1;
+    if (!want) {
+      this._hdsWasScrolled = false;
+      this.hdsEffectOn = false;
       return;
     }
-    // 回顶：不看方向立即展开，避免顶部留一条空白
-    if (offsetY <= 4) {
-      this._homeHeaderAcc = 0;
-      if (this.homeHeaderHidden) {
-        animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.homeHeaderHidden = false; });
+    this.hdsEffectOn = false;
+    this._hdsResyncTimer = setTimeout((): void => {
+      this._hdsResyncTimer = -1;
+      // 定时器触发时再读一次当前位置：这 48ms 里可能已经又滑走了
+      const current = scrollerYOffset(this.curFeedScroller());
+      if (current <= 1) {
+        // 已经回顶：不再打开模糊
+        this._hdsWasScrolled = false;
+        this.hdsEffectOn = false;
+        return;
       }
-      return;
-    }
-    // 反向滚动时累计位移自然衰减到 0，形成「收起难、展开易」的滞后，快速来回滑不会抖
-    this._homeHeaderAcc = Math.max(0, this._homeHeaderAcc + deltaY);
-    if (this._homeHeaderAcc > 40 && !this.homeHeaderHidden) {
-      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.homeHeaderHidden = true; });
-    } else if (this._homeHeaderAcc <= 8 && this.homeHeaderHidden) {
-      animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => { this.homeHeaderHidden = false; });
-    }
+      this.syncHdsEffect(current);
+    }, 48);
   }
 
   aboutToAppear(): void {
@@ -202,8 +262,31 @@ export default struct HomePage {
 
   onPageShow(): void {
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.bgColor);
+    // 页面重新可见：先按真实位置定一次（回顶强制关模糊），再让 HDS 重新下发样式
+    const y = scrollerYOffset(this.curFeedScroller());
+    // 头部同样按真实位移对齐一次，避免回来后「列表已经滚走、头还整块站着」
+    this.applyHomeHeaderY(y);
+    if (y <= 1) {
+      this.cancelHdsResync();
+      this.syncHdsEffect(0);
+    }
+    this.resyncHdsEffect(y);
     const v = AppStorage.get<number>('pageShowTick') || 0;
     AppStorage.SetOrCreate('pageShowTick', v + 1);
+  }
+
+  /** 页面重新可见 / 切回首页：按当前 tab 的真实位置对齐一次（回顶一定透明，且不残留 resync 定时器） */
+  onHdsSyncTick(): void {
+    const y = scrollerYOffset(this.curFeedScroller());
+    // 头部跟着同一份位置走，切回首页 / 重新可见都不会和列表错位
+    this.applyHomeHeaderY(y);
+    if (y <= 1) {
+      this.cancelHdsResync();
+      this._hdsWasScrolled = false;
+      this.hdsEffectOn = false;
+      return;
+    }
+    this.syncHdsEffect(y);
   }
 
   onPageHide(): void {
@@ -212,9 +295,19 @@ export default struct HomePage {
     AppStorage.SetOrCreate('pageHideTick', v + 1);
   }
 
+  aboutToDisappear(): void {
+    this.cancelHdsResync();
+  }
+
   private onRefreshStateChange(): void {
     if (this.isRefreshing) {
       this.pullRefreshing = true;
+      // 下拉刷新总是从回顶开始：把顶部固定头缓动放回来（唯一的动画点）
+      this.settleHomeHeader();
+      // 下拉刷新总是从回顶开始：立刻关掉顶栏模糊，别让问候区那一带被糊住
+      this.cancelHdsResync();
+      this.hdsEffectOn = false;
+      this._hdsWasScrolled = false;
       void this.onPullRefresh();
     } else {
       this.pullRefreshing = false;
@@ -476,28 +569,23 @@ export default struct HomePage {
         } else if (this.error.length > 0) {
           ErrorState({ message: this.error, onRetryAction: (): void => { void this.loadData(); } })
         } else {
-          if (this.reduceEffects) {
-            PullToRefresh({
-              reduceEffects: true,
-              scroller: this.recentScroller,
-              iconTopOffset: 100,
-              isRefreshing: this.isRefreshing,
-              onRefresh: (): void => { this.isRefreshing = true; },
-              onTimeout: (): void => { this.isRefreshing = false; }
-            }) {
-              this.homeScrollContent()
-            }
-          } else {
-            PullToRefresh({
-              scroller: this.recentScroller,
-              iconTopOffset: 100,
-              isRefreshing: this.isRefreshing,
-              onRefresh: (): void => { this.isRefreshing = true; },
-              onTimeout: (): void => { this.isRefreshing = false; }
-            }) {
-              this.homeScrollContent()
-            }
+          // 顶部固定区（问候语 + 最近吧 + 分段器）不参与左右滑、也不随列表滚动，
+          // 只有下面 Swiper 里的三个列表内容会跟着手指动。
+          this.homeFixedHeader()
+          Swiper() {
+            this.feedPage(0)
+            this.feedPage(1)
+            this.feedPage(2)
           }
+          .width('100%')
+          .layoutWeight(1)
+          .index(this.homeFeedTab)
+          .indicator(false)
+          .loop(false)
+          // 三个列表全部预加载：切 tab 时要按共用头部状态 scrollTo，页面没测过就拿不到真实可滚范围，
+          // 头部只能退回 0（看起来就是「切过去头又弹回来了」）。
+          .cachedCount(3)
+          .onChange((index: number): void => { this.onFeedTabChange(index); })
         }
       }
       .width('100%').height('100%')
@@ -565,7 +653,7 @@ export default struct HomePage {
         .backgroundColor(this.pal().surface)
         .borderRadius(20)
         .shadow(lumenCardShadow(this.isDark))
-        .position({ x: 0, y: this.topInset + 60 })
+        .position({ x: 0, y: this.topInset + 72 })
         .zIndex(20)
       }
 
@@ -578,43 +666,259 @@ export default struct HomePage {
     }
     .titleBar({
       content: { title: { mainTitle: '' } },
-      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      style: this.homeTitleBarStyle(),
       avoidLayoutSafeArea: true
     })
     .hideBackButton(true)
-    .bindToScrollable([this.recentScroller])
+    .bindToScrollable(this.activeScrollables())
+  }
+
+  /**
+   * 首页固定顶部：问候语 + 最近吧 + 分段器。
+   * 放在 Swiper 外面，左右滑只切下面的列表内容，这一块不会跟着位移；
+   * 也不放进 Scroll，竖向滚动时由「当前 tab 的 offset」驱动它跟着手指连续收起。
+   *
+   * 顶部留白 = 状态栏 + HDS 标题栏 56vp：HDS 的渐变模糊带正好覆盖
+   * topInset..topInset+56 这一条，问候语必须从 56 之后起画，
+   * 否则上半边会一直压在模糊带里（maskExtraHeight=0 + blurRadius=18 也救不回来）。
+   * 与 ForumPage（topInset + 56）同一套留白。
+   */
+  @Builder
+  homeFixedHeader() {
+    // 外层只负责「跟随滚动」：height 参与布局（收起多少，列表就真正上移多少）+ clip + opacity；
+    // 内层只做 translate，被外层按盒子上沿裁掉，看起来就是整块贴着手指往上滑出去。
+    // 三者全部由 homeHeaderY 连续算，没有任何阈值判断、也没有 animateTo，
+    // 所以慢速滑动时是一帧帧跟着动的，不会突然收起 / 跳出。
+    // 内层高度固定成展开高度（外层在收缩），字号缩放 / 最近吧显隐变化后展开高度依然准。
+    Column() {
+      Column() {
+        this.GreetingRow()
+        this.RecentForumsRow()
+        this.HomeFeedTabs()
+      }
+      .width('100%')
+      // 固定成自然高度：外层在收缩（H-y），内层必须保持原尺寸只做 translate，
+      // 否则会被父高度约束「压扁」，各块往上错开，头部内容下面会留一条越来越宽的空白带。
+      .height(this.homeHeaderExpandedHeight())
+      .padding({ top: this.topInset + 56 })
+      .translate({ y: -this.homeHeaderY })
+      .onAreaChange((_old: Area, area: Area): void => { this.onHomeHeaderAreaChange(area); })
+    }
+    .width('100%')
+    .height(this.homeHeaderCollapsedHeight())
+    .clip(true)
+    .opacity(this.homeHeaderOpacity())
+    .backgroundColor(this.pal().bg)
+  }
+
+  /**
+   * 展开时的头部高度：优先用实测值；还没量到时按各块已知高度算一个估算值
+   * （状态栏 + HDS 56 + 问候 52 + 最近吧 50（按是否显示） + 分段器 48 + 8 余量）。
+   * 估算值和真值只差几 vp，所以首帧不会看到「先长后缩」的跳动。
+   *
+   * 滚动时 build 每帧要问 3~4 次高度，而 getRecentForums() 每次都要解析一遍最近吧 JSON，
+   * 这里按「影响估算值的输入」做一次缓存，避免每帧重复解析。
+   */
+  private homeHeaderExpandedHeight(): number {
+    if (this.homeHeaderH > 0) return this.homeHeaderH;
+    const key = (this.showRecentForums ? '1' : '0') + (this.isLoggedIn ? '1' : '0') +
+      (this.loading ? '1' : '0') + '|' + this.topInset + '|' + this.recentForumsJson;
+    if (key === this.homeHeaderEstKey) return this.homeHeaderEstH;
+    const recent = this.showRecentForums && this.isLoggedIn && this.getRecentForums().length > 0 && !this.loading;
+    const h = this.topInset + 56 + 52 + (recent ? 50 : 0) + 48 + 8;
+    this.homeHeaderEstKey = key;
+    this.homeHeaderEstH = h;
+    return h;
+  }
+
+  /** 收起后的实际高度：真正参与布局，列表因此整体上移（不是只做透明度） */
+  private homeHeaderCollapsedHeight(): number {
+    const h = this.homeHeaderExpandedHeight();
+    const y = this.homeHeaderY;
+    return Math.max(0, h - (y > 0 ? Math.min(y, h) : 0));
+  }
+
+  /** 收起程度 = 已滑距离 / 头部高度，滑满一整块就完全透明 */
+  private homeHeaderOpacity(): number {
+    const h = this.homeHeaderExpandedHeight();
+    if (!(h > 0)) return 1;
+    const y = this.homeHeaderY;
+    return 1 - Math.min(1, Math.max(0, y) / h);
+  }
+
+  /**
+   * 记录头部自然高度。外层给了固定高度时，内层量到的是「上限」而不是自然值，
+   * 所以「量到的值 >= 当前采用的高度」视为被约束饱和，保留现有值，
+   * 否则写入实测值（@State 重建一次后两者相等，不会来回抖）。
+   * 现在内层高度被钉成展开高度，正常情况这里不会再回调更小的值；
+   * 保留它是万一以后内层改回自适应高度，仍然能按真实内容校正。
+   */
+  private onHomeHeaderAreaChange(area: Area): void {
+    const h = area.height as number;
+    if (!(h > 20)) return;
+    if (this.homeHeaderY > 0.01) return;
+    if (h >= this.homeHeaderExpandedHeight() - 0.5) return;
+    if (Math.abs(h - this.homeHeaderH) > 0.5) {
+      this.homeHeaderH = h;
+    }
+  }
+
+  /**
+   * 头部唯一的驱动入口：直接用当前 tab 的滚动 offset，跟手连续收起 / 展开。
+   * - offset > 0：homeHeaderY = min(offset, 头部高度)，不做阈值、不播动画；
+   * - offset <= 0（含下拉 overscroll 负值）：维持展开，不放大头部；
+   * - 从「已经收起一段」突然回到顶部（程序化回顶 / 惯性钳位）：补一次 120ms 缓动归位。
+   */
+  private updateHomeHeaderY(y: number): void {
+    if (y > 0) {
+      // 手指重新往上滑：任何进行中的归位动画立刻让位
+      this.homeHeaderSettling = false;
+      const h = this.homeHeaderExpandedHeight();
+      const v = Math.min(y, h);
+      if (Math.abs(v - this.homeHeaderY) >= 0.5) this.homeHeaderY = v;
+      return;
+    }
+    if (this.homeHeaderSettling) return;
+    if (this.homeHeaderY > 1) {
+      this.settleHomeHeader();
+    } else if (this.homeHeaderY !== 0) {
+      this.homeHeaderY = 0;
+    }
+  }
+
+  /**
+   * 回到顶部：整个过程里唯一一次动画。
+   * 从「半收 / 全收」状态一步跳回 0 会突兀，这里用 120ms 缓动把高度、位移、透明度一起收回。
+   */
+  private settleHomeHeader(): void {
+    if (this.homeHeaderY === 0) return;
+    this.homeHeaderSettling = true;
+    animateTo({
+      duration: 120,
+      curve: Curve.EaseOut,
+      onFinish: (): void => { this.homeHeaderSettling = false; }
+    }, (): void => {
+      this.homeHeaderY = 0;
+    });
+  }
+
+  /** 按给定 offset 直接对齐（不播动画）：切 tab / 页面重新可见 / 刷新收尾都用它 */
+  private applyHomeHeaderY(y: number): void {
+    this.homeHeaderSettling = false;
+    const h = this.homeHeaderExpandedHeight();
+    const v = y > 0 ? Math.min(y, h) : 0;
+    if (Math.abs(v - this.homeHeaderY) >= 0.5 || (v === 0 && this.homeHeaderY !== 0)) {
+      this.homeHeaderY = v;
+    }
+  }
+
+  /** 按当前 tab 的真实位置对齐头部（切 tab / 页面重新可见） */
+  private syncHomeHeader(): void {
+    this.applyHomeHeaderY(scrollerYOffset(this.curFeedScroller()));
+  }
+
+  /** 单个 tab 的列表内容：独立 Scroll + 独立下拉刷新，左右滑动由外层 Swiper 接管。 */
+  @Builder
+  feedPage(tab: number) {
+    if (this.reduceEffects) {
+      PullToRefresh({
+        reduceEffects: true,
+        scroller: this.feedScrollers[tab],
+        iconTopOffset: 8,
+        isRefreshing: this.isRefreshing,
+        onRefresh: (): void => { this.isRefreshing = true; },
+        onTimeout: (): void => { this.isRefreshing = false; }
+      }) {
+        this.homeScrollContent(tab)
+      }
+    } else {
+      PullToRefresh({
+        scroller: this.feedScrollers[tab],
+        iconTopOffset: 8,
+        isRefreshing: this.isRefreshing,
+        onRefresh: (): void => { this.isRefreshing = true; },
+        onTimeout: (): void => { this.isRefreshing = false; }
+      }) {
+        this.homeScrollContent(tab)
+      }
+    }
+  }
+
+  /**
+   * 左右滑动 / 点分段器切换后的收尾：
+   * 沿用原有 tab 状态（homeFeedTab）+ 原有加载方法，只补上「新页位置」相关的状态复位。
+   *
+   * 头部状态（homeHeaderY）是三个 tab 共用的唯一一份：切 tab 不再读新 tab 自己的 offset
+   * 去覆盖它（那会让「关注吧没隐藏 → 热帖已隐藏 → 切回关注吧」把头部跳回旧位置），
+   * 而是反过来 —— 按 homeHeaderY 把新 tab 的列表直接滚到同一个 offset，头部继续由它驱动。
+   */
+  private onFeedTabChange(index: number): void {
+    if (index === this.homeFeedTab) return;
+    console.info('TiebaLite: [feed] tab=' + index);
+    this.homeFeedTab = index;
+    // 新 tab 的列表直接对齐到共用头部位置（不播动画，切换瞬间不许有滑动过程）
+    this.alignNewTabToHeader(index);
+    // 热帖 tab 原来在 loadData 里顺手拉一次；滑到这里还没拿到时补一次（同一方法，不新增请求路径）
+    if (index === 1 && this.heroThread === null) { void this.loadHeroThread(); }
+  }
+
+  /**
+   * 把第 tab 个列表滚到当前共用头部位置对应的 offset（animation: false，切换瞬间不播动画）。
+   * 滚不到该 offset（新 tab 内容不足一屏 / 刚创建还没测量）时，按系统实际给的最大 offset 对齐头部，
+   * 保证不会出现「头收起来了但列表没上移」。
+   */
+  private alignNewTabToHeader(tab: number): void {
+    const token = this.headerSyncToken + 1;
+    this.headerSyncToken = token;
+    const scroller = this.feedScrollers[tab];
+    // 头部高度上限 = 展开高度，超过它没有意义（滚得再远头部也只能收成 0）
+    const target = Math.max(0, this.homeHeaderY);
+    this.scrollTabToOffset(scroller, target);
+    // scrollTo 要等下一帧才真正应用：头部先保持不动，等真实 offset 回来再对齐一次
+    this.retryAlignTabToHeader(tab, target, token, 0);
+  }
+
+  /** 单次 scrollTo（不播动画）。Scroller 还没挂到 Scroll 上时会抛，由下一次重试补上 */
+  private scrollTabToOffset(scroller: Scroller, y: number): void {
+    try {
+      scroller.scrollTo({ xOffset: 0, yOffset: y, animation: false });
+    } catch (e) {
+      console.info('TiebaLite: [feed] scrollTo skipped: ' + JSON.stringify(e));
+    }
+  }
+
+  /**
+   * 切 tab 后按真实可滚到的 offset 对齐头部（最多重试 8 帧 ≈ 250ms）。
+   * - 还能滚却没到 target：说明上一帧 scrollTo 没生效（页刚挂上 / 内容刚测量），补一次再等一帧；
+   * - 已经到 target：内容够长，头部保持原收起程度；
+   * - 一直到不了 target：内容不足一屏被系统钳到最大值，头部按这个最大值退回，
+   *   于是「头的高度」和「列表实际上去多少」永远一致。
+   */
+  private retryAlignTabToHeader(tab: number, target: number, token: number, attempt: number): void {
+    setTimeout((): void => {
+      if (token !== this.headerSyncToken || tab !== this.homeFeedTab) return;
+      const scroller = this.feedScrollers[tab];
+      const real = scrollerYOffset(scroller);
+      if (Math.abs(real - target) > 1 && attempt < 8) {
+        this.scrollTabToOffset(scroller, target);
+        this.retryAlignTabToHeader(tab, target, token, attempt + 1);
+        return;
+      }
+      this.applyHomeHeaderY(real);
+      this.glassAcc = real;
+      const on = real > 6;
+      if (on !== this.glassOn) this.glassOn = on;
+      this.resyncHdsEffect(real);
+    }, attempt === 0 ? 16 : 32);
   }
 
   @Builder
-  homeScrollContent() {
-    Scroll(this.recentScroller) {
+  homeScrollContent(tab: number) {
+    Scroll(this.feedScrollers[tab]) {
       Column() {
-        Blank().height(this.topInset + 44)
-        // 上滑隐藏顶栏：问候语 + 最近吧作为一个整体收起（高度 0 + 裁剪 + 透明），
-        // 收起后不占位、不响应点击；下拉或回顶时按实测高度还原。
-        Column() {
-          Column() {
-            this.GreetingRow()
-            this.RecentForumsRow()
-          }
-          .width('100%')
-          .onAreaChange((_o: Area, a: Area) => {
-            const h = Number(a.height);
-            // 只在展开态记录自然高度；收起时高度被压到 0，量到的值不能覆盖
-            if (!this.homeHeaderHidden && h > 0 && Math.abs(h - this.homeHeaderH) > 0.5) {
-              this.homeHeaderH = h;
-            }
-          })
-        }
-        .width('100%')
-        .height(this.homeHeaderHeight())
-        .clip(true)
-        .opacity(this.homeHeaderHidden ? 0 : 1)
-        .hitTestBehavior(this.homeHeaderHidden ? HitTestMode.None : HitTestMode.Default)
-        this.HomeFeedTabs()
-        if (this.homeFeedTab === 0) {
+        if (tab === 0) {
           this.FollowedForumsBoard()
-        } else if (this.homeFeedTab === 1) {
+        } else if (tab === 1) {
           this.HeroSection()
         } else {
           this.FollowedSection()
@@ -624,7 +928,7 @@ export default struct HomePage {
       .width('100%')
     }
     .scrollBar(BarState.Off)
-    .width('100%').layoutWeight(1)
+    .width('100%').height('100%')
     .backgroundColor(this.pal().bg)
     .align(Alignment.Top)
     .edgeEffect(EdgeEffect.None)
@@ -632,13 +936,37 @@ export default struct HomePage {
       if (this.hasMore && !this.loading) { this.page++; void this.loadMore(); }
     })
     .onScroll((xOffset: number, yOffset: number) => {
+      // 只有当前 tab 的 Scroll 才能驱动顶栏 / 底栏这些全局状态：
+      // 页面被滑走时系统钳位 offset 会补发一串 onScroll，否则会把底栏误收起。
+      if (tab !== this.homeFeedTab) return;
       this.glassAcc = Math.max(0, this.glassAcc + yOffset);
       const on = this.glassAcc > 6;
       if (on !== this.glassOn) this.glassOn = on;
-      // 上滑隐藏顶栏：问候语 + 最近吧整块收起，下拉 / 回顶再放出来
-      this.onHomeHeaderScroll(yOffset);
+      const scroller = this.feedScrollers[tab];
+      // currentOffset() 在 Scroll 刚挂上 / 未挂上时会返回 undefined，统一走安全取值
+      const offsetY = scrollerYOffset(scroller);
+      const atTop = offsetY <= 1;
+      if (atTop) {
+        // 回顶一定透明：每个滚动事件都强制关一次，并清掉还在排队的「翻转重下发」定时器，
+        // 否则那个定时器稍后会把模糊又打开，问候区那一带就糊住了。
+        this.cancelHdsResync();
+        this._hdsWasScrolled = false;
+        this.syncHdsEffect(0);
+      } else {
+        this.syncHdsEffect(offsetY);
+      }
+      // 下拉 / 惯性回到顶部：主动重下发一次 HDS 样式，保证一定回到「静止透明」，
+      // 不依赖系统自己补发的滚动事件（钳位时可能一条都没有）。
+      if (atTop && this._hdsWasScrolled) {
+        this._hdsWasScrolled = false;
+        this.resyncHdsEffect(0);
+      } else if (!atTop) {
+        this._hdsWasScrolled = true;
+      }
       // 上滑收起悬浮底栏，下拉 / 回顶再放回来
-      updateNavBarAutoHide(yOffset, this.recentScroller.currentOffset().yOffset);
+      updateNavBarAutoHide(yOffset, offsetY);
+      // 顶部固定头跟着手指连续收起 / 展开（height + translate + opacity 一起走，无阈值、无动画）
+      this.updateHomeHeaderY(offsetY);
     })
   }
 
@@ -936,6 +1264,12 @@ export default struct HomePage {
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.None)
+        // 这行本身是横向 Scroll：和外层 Swiper 的左右滑手势分层，
+        // 滚到头之后把剩余横向位移让给 Swiper，避免「贴边怎么滑都切不了页」。
+        .nestedScroll({
+          scrollForward: NestedScrollMode.SELF_FIRST,
+          scrollBackward: NestedScrollMode.SELF_FIRST
+        })
         .align(Alignment.Start)
         .layoutWeight(1)
         .height(44)
@@ -952,7 +1286,7 @@ export default struct HomePage {
       LumenGlassSegmented({
         items: ['关注吧', '热帖', '新帖'],
         selected: this.homeFeedTab,
-        onSelect: (index: number): void => { this.homeFeedTab = index; }
+        onSelect: (index: number): void => { this.onFeedTabChange(index); }
       })
       .width(214)
       Blank()
@@ -1242,7 +1576,8 @@ export default struct HomePage {
   GuestView() {
     Scroll() {
       Column() {
-        Blank().height(this.topInset + 44)
+        // 顶部留白与登录态一致：状态栏 + HDS 标题栏 56vp（问候语/搜索框不压模糊带）
+        Blank().height(this.topInset + 56)
         LumenSearchBar({
           isDark: this.isDark,
           fontScale: this.fontScale,

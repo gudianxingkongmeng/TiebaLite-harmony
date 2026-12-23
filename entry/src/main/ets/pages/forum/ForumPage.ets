@@ -20,7 +20,7 @@ import Avatar from '../../components/Avatar';
 import GearLoading from '../../components/GearLoading';
 import PullToRefresh from '../../components/PullToRefresh';
 import { Dict } from '../../core/types/Dict';
-import { getStr, getNum, blendWithWhite, darkenColor, blendWithBg, textAccent, pageBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, withAlpha, buildPortraitUrl, primaryContainer, onPrimaryContainer, glassBlurLevel, glassTintSurface, glassTintBorder, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarGradient, glassTopBarEffect, glassBackdropBlur, stripForumHtml, formatLikeCount } from '../../core/utils/DataHelper';
+import { getStr, getNum, blendWithWhite, darkenColor, blendWithBg, textAccent, pageBg, textPrimary, textSecondary, textTertiary, dividerColor, shadowColor, withAlpha, buildPortraitUrl, primaryContainer, onPrimaryContainer, scrollerYOffset, glassBlurLevel, glassTintSurface, glassTintBorder, glassTintShadow, liquidGlassEffect, liquidGlassEdge, glassTopBarSurface, glassTopBarGradient, glassTopBarEffect, glassBackdropBlur, stripForumHtml, formatLikeCount } from '../../core/utils/DataHelper';
 import { decideHeaderAction, shouldForceExpand, HEADER_COLLAPSE_ANIM, HEADER_EXPAND_ANIM } from '../../core/utils/ScrollHeaderHelper';
 import { setPageStatusBar } from '../../core/utils/SystemBarHelper';
 import { NavigationHelper } from '../../core/utils/NavigationHelper';
@@ -260,6 +260,41 @@ struct ForumPage {
 
   /** 上滑收起吧名卡片，下拉再展开。onScroll 给的是「相对上次」的增量，这里累加。 */
   private forumScrollAcc: number = 0;
+  /** HDS 顶栏区域效果开关：回顶置 false 保证「静止透明」，滚过 1vp 再交给系统渐变 */
+  @State hdsEffectOn: boolean = true;
+  private _hdsResyncTimer: number = -1;
+
+  /** 当前 tab 对应的列表 scroller（最新 / 精华 / 热门 / 分类）。 */
+  private hdsScroller(): Scroller {
+    if (this.selectedTab === 1) return this.goodScroller;
+    if (this.selectedTab === 2) return this.hotScroller;
+    if (this.selectedTab >= 3) return this.getCatScroller(this.selectedTab - 3);
+    return this.scroller;
+  }
+
+  /**
+   * 让 HDS 顶栏跟随真实滚动位置。
+   * HDS 只在收到滚动事件时更新模糊状态，而吧名卡片 / tab 条「高度归 0」的收起会改变内容高度，
+   * 系统钳位 offset 时不再派发滚动事件，于是会停在「回到顶部仍带模糊」或「已经滚动却完全透明」。
+   * 这里在 offset <= 1 时直接关掉区域效果（静止一定透明），滚过 1vp 再打开，交给系统做 0→8vp 渐变。
+   */
+  private syncHdsEffect(offsetY: number): void {
+    const on = offsetY > 1;
+    if (on !== this.hdsEffectOn) this.hdsEffectOn = on;
+  }
+
+  /** 切 tab / 页面重新可见后，HDS 可能还停在上一个 tab 的状态：关掉再开，按当前 offset 重算一次。 */
+  private resyncHdsEffect(offsetY: number): void {
+    if (this._hdsResyncTimer >= 0) {
+      clearTimeout(this._hdsResyncTimer);
+      this._hdsResyncTimer = -1;
+    }
+    if (this.hdsEffectOn) this.hdsEffectOn = false;
+    this._hdsResyncTimer = setTimeout((): void => {
+      this._hdsResyncTimer = -1;
+      this.hdsEffectOn = offsetY > 1;
+    }, 32);
+  }
   /** 吧名卡片实测高度，供列表留白使用。 */
   @State headerH: number = 148;
   /** 列表顶部留白：展开时让出卡片 + tab，收起时让出悬浮 tab；tab 收起后不再为它留白。 */
@@ -267,7 +302,9 @@ struct ForumPage {
     return (this.headerCollapsed ? this.topInset + 56 : this.headerH) + (this.stripVisible ? 44 : 0);
   }
   private onForumScroll(deltaY: number, scroller: Scroller): void {
-    this.onStripScroll(scroller.currentOffset().yOffset, deltaY);
+    const y = scroller.currentOffset().yOffset;
+    this.syncHdsEffect(y);
+    this.onStripScroll(y, deltaY);
     this.forumScrollAcc = Math.max(0, this.forumScrollAcc + deltaY);
     if (this.forumScrollAcc > 40 && !this.headerCollapsed) {
       animateTo({ duration: 220, curve: Curve.FastOutSlowIn }, () => { this.headerCollapsed = true; });
@@ -352,6 +389,7 @@ struct ForumPage {
     const t = AppStorage.get<number>('previewClaimTick') || 0;
     AppStorage.SetOrCreate<number>('previewClaimTick', t + 1);
     this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
+    this.resyncHdsEffect(scrollerYOffset(this.hdsScroller()));
     void setPageStatusBar(getContext(this), this.primaryColor, this.isDark, this.col().bg);
     void this.syncSortFromPrefs();
   }
@@ -1301,6 +1339,8 @@ async loadRightHotThreads(loadMore: boolean = false): Promise<void> {
                 this.selectedTab = index;
                 this.resetStripVisible();
                 this.loadPageIfNeeded(index);
+                // 切 tab：HDS 之前跟的是上一个 tab 的 scroller，这里按新 tab 的 offset 重算
+                this.resyncHdsEffect(scrollerYOffset(this.hdsScroller()));
               })
 
               // 吧名卡片（收起时整体隐藏）
@@ -1352,11 +1392,12 @@ async loadRightHotThreads(loadMore: boolean = false): Promise<void> {
     }
     .titleBar({
       content: { title: { mainTitle: '' } },
-      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000'),
+      style: hdsTitleBarStyle(this.isDark, undefined, undefined, 0, '#00000000', this.hdsEffectOn),
       avoidLayoutSafeArea: true
     })
     .hideBackButton(true)
-    .bindToScrollable([this.scroller])
+    // 精华 / 热门 / 分类各自一个 Scroll，全部绑上，否则切到这些 tab 滚动时顶栏不跟
+    .bindToScrollable([this.scroller, this.goodScroller, this.hotScroller, ...this.catScrollers])
   }
 
   /** 悬浮 tab 条：横向可滑，间距放大，不硬塞一屏。 */

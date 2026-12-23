@@ -1,5 +1,6 @@
 ﻿import HarmonyRing from './HarmonyRing';
 import hilog from '@ohos.hilog';
+import { scrollerYOffset } from '../core/utils/DataHelper';
 
 const LOG_DOMAIN: number = 0x0001;
 const LOG_TAG: string = 'TBL-PTR';
@@ -94,7 +95,11 @@ export default struct PullToRefresh {
             const damp = this.pullOffset >= 70 ? 0.45 : 1;
             this.pullOffset = Math.min(PullToRefresh.MAX_PULL, Math.max(0, this.pullOffset + dy * damp));
           } else if (dy > 0) {
-            if (this.scroller && this.scroller.currentOffset().yOffset > 0.5) {
+            // Scroll 还没挂上 / 快速手势进行中时 currentOffset() 可能返回 undefined，
+            // 直接读 .yOffset 会抛 TypeError，这里统一走安全取值（scroller 未传或异常都返回 0）。
+            // scroller 未传（props 缺省）时也不能摸 currentOffset()。
+            const scrollY: number = this.scroller ? scrollerYOffset(this.scroller) : 0;
+            if (scrollY > 0.5) {
               break;
             }
             this.pullOffset = Math.min(PullToRefresh.MAX_PULL, this.pullOffset + dy);

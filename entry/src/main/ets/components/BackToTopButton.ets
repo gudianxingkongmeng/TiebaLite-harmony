@@ -14,7 +14,23 @@ export default struct BackToTopButton {
   @StorageLink('fabRadius') fabRadius: number = 60;
   @Link @Watch('onScrollTopChange') scrollTop: number;
   onTopClick: () => void = () => {};
-  @State showScrollTop: boolean = false;
+  /**
+   * 可选：画在回顶按钮正上方的附加控件（帖子页把「只看楼主/全部回复 · 正序/倒序 · 回到顶部」
+   * 这块竖向小面板挂在这里）。
+   * 与回顶按钮同一个容器，滚动显隐、左右贴边、拖动都一起走，不需要页面再同步一份状态。
+   */
+  @Builder
+  emptyAbove() {}
+  @BuilderParam aboveWidget: () => void = this.emptyAbove;
+  /** 只有传了 aboveWidget 的页面打开它；默认关，其他页面布局完全不变 */
+  @Prop aboveShown: boolean = false;
+  /** 主按钮正面样式：0 = 向上箭头位图（默认，其他页面不变）；1 = chevron_up 系统符号（帖子页两段式菜单） */
+  @Prop iconStyle: number = 0;
+  /** chevron 图标翻转 180°（菜单展开时朝下，提示「再点收起」） */
+  @Prop iconFlipped: boolean = false;
+  /** 整个 FAB 容器实测宽度（含上方附加控件），左右贴边时用它换算横移，宽胶囊不会滑出屏幕 */
+  @State fabSpanW: number = 44;
+  @State showScrollTop: boolean = true;
   @State fabLeft: boolean = false;
   @State screenWidth: number = 360;
   @State screenHeight: number = 640;
@@ -154,34 +170,79 @@ export default struct BackToTopButton {
     }, 250);
   }
 
+  /** 潜藏时的横移：整块（含上方胶囊）平移到屏幕外，回顶按钮原来那套位移不变。 */
+  private fabOffsetX(): number {
+    const toLeft: number = this.fabLeft ? (32 + this.fabSpanW - this.screenWidth) : 0;
+    const span: number = this.fabSpanW + 16;
+    const hide: number = this.showScrollTop ? 0 : (this.fabLeft ? -span : span);
+    return this.fabDx + toLeft + hide;
+  }
+
+  /**
+   * 主按钮正面：默认仍是「↑ 回到顶部」的箭头位图；
+   * iconStyle = 1 的页面（帖子页）换成 chevron_up 系统符号，菜单展开时翻转朝下。
+   */
+  @Builder
+  fabFace() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.iconStyle === 1) {
+        SymbolGlyph($r('sys.symbol.chevron_up'))
+          .fontSize(Math.round(22 * this.fontScale))
+          .fontColor([onPrimaryContainer(this.isDark)])
+          .rotate({ angle: this.iconFlipped ? 180 : 0 })
+          .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+      } else {
+        Image($r('app.media.ic_arrow_up'))
+          .width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale))
+          .fillColor(onPrimaryContainer(this.isDark))
+      }
+    }
+    .width(44).height(44).borderRadius(22 * this.fabRadius / 100)
+    .backgroundColor(glassTintSurface(this.primaryColor, this.isDark, this.headerAlpha))
+    .backdropBlur(glassBackdropBlur(this.headerAlpha))
+    .backgroundEffect(liquidGlassEffect(0, this.headerAlpha))
+    // 不对称描边：上/左更亮模拟受光
+    .border({ width: { top: 1.4, left: 1.4, right: 1, bottom: 0.8 },
+      color: liquidGlassEdge(this.isDark, 0, this.headerAlpha) })
+    .shadow({ radius: 10, color: glassTintShadow(this.primaryColor, this.isDark, this.headerAlpha), offsetY: 3 })
+    .gesture(
+      PanGesture({ fingers: 1, distance: 2 })
+        .onActionStart((e: GestureEvent): void => { this.handleDragStart(e); })
+        .onActionUpdate((e: GestureEvent): void => { this.handleDragUpdate(e); })
+        .onActionEnd((): void => { this.handleDragEnd(); })
+    )
+    .onClick(() => {
+      if (this.dragMoved) {
+        this.dragMoved = false;
+        return;
+      }
+      this.onTopClick();
+    })
+  }
+
   build() {
-    if (this.scrollTop > 100) {
-      Image($r('app.media.ic_arrow_up'))
-        .width(Math.round(22 * this.fontScale)).height(Math.round(22 * this.fontScale))
-        .fillColor(onPrimaryContainer(this.isDark))
-        .width(44).height(44).borderRadius(22 * this.fabRadius / 100)
-        .backgroundColor(glassTintSurface(this.primaryColor, this.isDark, this.headerAlpha))
-        .backdropBlur(glassBackdropBlur(this.headerAlpha))
-        .backgroundEffect(liquidGlassEffect(0, this.headerAlpha))
-        // 不对称描边：上/左更亮模拟受光
-        .border({ width: { top: 1.4, left: 1.4, right: 1, bottom: 0.8 },
-          color: liquidGlassEdge(this.isDark, 0, this.headerAlpha) })
-        .shadow({ radius: 10, color: glassTintShadow(this.primaryColor, this.isDark, this.headerAlpha), offsetY: 3 })
-        .position({ bottom: 64, right: 16 })
-        .translate({ x: (this.showScrollTop ? (this.fabLeft ? -(this.screenWidth - 76) : 0) : (this.fabLeft ? -(this.screenWidth - 76) - 60 : 60)) + this.fabDx, y: this.fabDy })
-        .gesture(
-          PanGesture({ fingers: 1, distance: 2 })
-            .onActionStart((e: GestureEvent): void => { this.handleDragStart(e); })
-            .onActionUpdate((e: GestureEvent): void => { this.handleDragUpdate(e); })
-            .onActionEnd((): void => { this.handleDragEnd(); })
-        )
-        .onClick(() => {
-          if (this.dragMoved) {
-            this.dragMoved = false;
-            return;
+    if (this.scrollTop > 20) {
+      Column() {
+        if (this.aboveShown) {
+          Column() {
+            this.aboveWidget()
           }
-          this.onTopClick();
-        })
+          .alignItems(HorizontalAlign.End)
+          .margin({ bottom: 8 })
+          // 展开 / 收起走同一段淡入 + 上移，跟吧页 FabMenuItems 一致
+          .transition(TransitionEffect.opacity(0).combine(TransitionEffect.translate({ y: 16 }))
+            .animation({ duration: 200, curve: Curve.FastOutSlowIn }))
+        }
+
+        this.fabFace()
+      }
+      .alignItems(HorizontalAlign.End)
+      .position({ bottom: 64, right: 16 })
+      .translate({ x: this.fabOffsetX(), y: this.fabDy })
+      .onAreaChange((_o: Area, a: Area) => {
+        const w = a.width as number;
+        if (w > 0 && Math.abs(w - this.fabSpanW) > 0.5) this.fabSpanW = w;
+      })
     }
   }
 }

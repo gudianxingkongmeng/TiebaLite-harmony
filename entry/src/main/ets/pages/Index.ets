@@ -20,11 +20,27 @@ import ForumRepository from '../core/repository/ForumRepository';
 import SignInService from '../service/SignInService';
 import Avatar from '../components/Avatar';
 import { Dict } from '../core/types/Dict';
-import { HdsTabs, HdsTabsController, HdsTabsFloatingStyle, hdsMaterial, SystemMaterialParams, HdsAnimationMode } from '@kit.UIDesignKit';
+import { HdsAnimationMode, HdsTabs, HdsTabsAttribute, HdsTabsController, HdsTabsFloatingStyle } from '@kit.UIDesignKit';
 import { resetNavBarAutoHide } from '../core/utils/NavBarAutoHide';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { LumenBreakpoint, LumenDetailPane, LumenLayout, LumenRail, LumenSidebar, LumenTitleBar } from '../components/lumen/ResponsiveShell';
 import { Lumen } from '../core/theme/LumenTokens';
+
+/**
+ * tablet / 2in1 用 rail / sidebar 导航：把 HDS 底栏高度归零把它收起来。
+ * 手机 / fold 不做任何设置，高度交给 HdsTabs 悬浮栏自带的那套（与最早实现一致）。
+ */
+class NavBarTabsModifier implements AttributeModifier<HdsTabsAttribute> {
+  private hide: boolean = false;
+
+  constructor(hide: boolean) {
+    this.hide = hide;
+  }
+
+  applyNormalAttribute(instance: HdsTabsAttribute): void {
+    instance.barHeight(this.hide ? 0 : 56);
+  }
+}
 
 @Entry
 @Component
@@ -64,7 +80,7 @@ struct Index {
   @StorageProp('_deepLinkIntent') @Watch('onDeepLinkChanged') deepLinkIntent: string = '';
   /** 四个主 tab 上滑收起 / 下拉恢复悬浮底栏（由 NavBarAutoHide 写入，四个页面各自触发） */
   @StorageLink('navBarHidden') @Watch('onNavBarHiddenChanged') navBarHidden: boolean = false;
-  /** 底栏当前实际可见性，避免重复播放入场/收起动画 */
+  /** 底栏当前是否处于展示态：只用于 @Watch 去重，避免同一状态重复下发动画 */
   private navBarVisible: boolean = true;
   @State showClipLinkDialog: boolean = false;
   @State clipLinkType: string = 'thread';
@@ -148,32 +164,30 @@ struct Index {
     this.updateSystemBarColors(this.primaryColor);
   }
 
-  /** 四个 tab 的上滑收起 / 下拉恢复：直接播 HdsTabs 自带的收起、展开动画 */
+  /**
+   * 底栏显隐交回 HDS：收起 / 展开都用官方滚动动画。
+   * 这里只做状态去重，滚动阈值仍由 NavBarAutoHide 决定。
+   */
   onNavBarHiddenChanged(): void {
-    this.applyNavBarVisibility(!this.navBarHidden);
-  }
-
-  private applyNavBarVisibility(visible: boolean): void {
-    if (this.navBarVisible === visible) return;
-    this.navBarVisible = visible;
-    // 平板 / 桌面走侧边栏导航，本来就没有底栏可收
-    if (!LumenLayout.usesTabBar(this.breakpoint())) return;
-    try {
-      if (visible) {
-        this.tabsController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
-      } else {
-        this.tabsController.applyHideAnimation(HdsAnimationMode.SCROLL_ANIMATION);
-      }
-    } catch (e) {
-      console.warn('TiebaLite: navBar visibility animation failed ' + JSON.stringify(e));
+    const wantVisible: boolean = !this.navBarHidden;
+    if (wantVisible === this.navBarVisible) return;
+    this.navBarVisible = wantVisible;
+    if (wantVisible) {
+      this.tabsController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
+    } else {
+      this.tabsController.applyHideAnimation(HdsAnimationMode.SCROLL_ANIMATION);
     }
   }
 
   /** 切 tab / 回到本页：清空滚动累计位移并立即把底栏放回来 */
   private restoreNavBar(): void {
     resetNavBarAutoHide();
-    this.navBarHidden = false;
-    this.applyNavBarVisibility(true);
+    // 先记为展示态，@Watch 会因此去重，动画只在下面下发一次
+    this.navBarVisible = true;
+    if (this.navBarHidden) {
+      this.navBarHidden = false;
+      this.tabsController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
+    }
   }
 
   onPageShow(): void {
@@ -182,6 +196,9 @@ struct Index {
     AppStorage.SetOrCreate('previewActiveVisible', false);
     const t = AppStorage.get<number>('previewClaimTick') || 0;
     AppStorage.SetOrCreate<number>('previewClaimTick', t + 1);
+    // 首页 / 发现 / 通知的顶栏模糊都只看「当前 offset」：回到前台时让它们按真实位置重新对齐一次
+    const hsd = AppStorage.get<number>('hdsSyncTick') || 0;
+    AppStorage.SetOrCreate<number>('hdsSyncTick', hsd + 1);
     this.reduceEffects = AppStorage.get<boolean>('reduceEffects') === true;
     this.updateSystemBarColors(this.primaryColor);
     this.consumeDeepLink();
@@ -336,7 +353,7 @@ struct Index {
     const fromX = this.getTabCenterX(this.currentTab);
     this.resetPreviewState();
     this.clearSplitDetail();
-    // 切 tab 强制恢复底栏，避免新页面一开始就少一条导航
+    // 切 tab 强制恢复底栏，避免新页面一开始就少一条导航栏
     this.restoreNavBar();
     if (this.reduceEffects) {
       this.currentTab = index;
@@ -579,34 +596,32 @@ struct Index {
     this.restoreNavBar();
   }
 
-  /** 底栏随断点变形：手机 16 边距、宽屏手机 420 居中、fold 328；平板/2in1 高度归零 */
+  /**
+   * 底栏外观全部交回 HDS 悬浮页签栏：圆角胶囊、玻璃材质、左右 / 底部位置、
+   * 底部渐变遮罩都由 HdsTabsFloatingStyle 提供；
+   * 收起 / 展开动画由 HdsTabsController.applyHideAnimation / applyShowAnimation 驱动。
+   * tablet / 2in1 由 rail / sidebar 导航，底栏整条停用（高度归零 + 不透明度 0）。
+   */
   private tabBarFloatingStyle(): HdsTabsFloatingStyle {
     const bp: LumenBreakpoint = this.breakpoint();
     if (!LumenLayout.usesTabBar(bp)) {
-      const hidden: HdsTabsFloatingStyle = {
+      const off: HdsTabsFloatingStyle = {
         barSideMargin: 0,
         barBottomMargin: 0,
         gradientMask: { maskColor: '#00000000', maskHeight: 0 },
         barOpacity: 0,
         adaptToHandedness: false
       };
-      return hidden;
+      return off;
     }
-    const tabMaterial: SystemMaterialParams = {
-      materialType: hdsMaterial.MaterialType.ADAPTIVE,
-      materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-    };
-    const shown: HdsTabsFloatingStyle = {
+    const style: HdsTabsFloatingStyle = {
+      // 手机留 16vp；600-839 宽屏手机让胶囊固定 420 居中
       barSideMargin: LumenLayout.barSideMargin(bp, this.viewportWidth),
       barBottomMargin: 20,
-      gradientMask: { maskColor: this.isDark ? '#CC070809' : '#CCF3F5F8', maskHeight: 92 },
-      systemMaterialEffect: tabMaterial,
-      lightColor: this.isDark ? Lumen.dark.accent : Lumen.light.accent,
-      adaptToHandedness: false,
-      thermoCtrl: false,
-      barOpacity: 1
+      gradientMask: { maskColor: withAlpha(this.bgColor, 0.8), maskHeight: 92 },
+      adaptToHandedness: false
     };
-    return shown;
+    return style;
   }
 
   /** 四个主 Tab 的单栏内容：宽屏手机 / compact 下按最大宽度居中 */
@@ -719,7 +734,7 @@ struct Index {
           .vertical(false)
           .barPosition(BarPosition.End)
           .barMode(BarMode.Fixed)
-          .barHeight(LumenLayout.usesTabBar(this.breakpoint()) ? 56 : 0)
+          .attributeModifier(new NavBarTabsModifier(!LumenLayout.usesTabBar(this.breakpoint())))
           .barOverlap(true)
           .scrollable(false)
           .barFloatingStyle(this.tabBarFloatingStyle())

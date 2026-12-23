@@ -565,3 +565,16 @@ export function withAlpha(color: string, alpha: number): string {
   }
   return color;
 }
+
+/**
+ * Scroller 还没挂到 Scroll 上时（页面 onPageShow 早于首帧）currentOffset() 返回 undefined，
+ * 直接读 .yOffset 会抛 TypeError；HDS 顶栏同步只需要一个安全的 y 偏移。
+ */
+export function scrollerYOffset(scroller: Scroller): number {
+  try {
+    const y = scroller.currentOffset().yOffset;
+    return typeof y === 'number' ? y : 0;
+  } catch (_e) {
+    return 0;
+  }
+}
